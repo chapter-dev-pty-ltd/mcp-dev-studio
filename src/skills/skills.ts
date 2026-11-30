@@ -127,9 +127,12 @@ export function lintSkill(content: string, surface: Introspection | undefined, o
     const candidates = new Set<string>()
     for (const m of text.matchAll(/`([a-zA-Z][\w.-]{2,63})(?:\(\))?`/g)) candidates.add(m[1]!)
     for (const m of text.matchAll(/\b([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\b/g)) candidates.add(m[1]!)
+    // Called a tool outright ("the `find` tool"), so a one-word name counts too.
+    const named = new Set([...text.matchAll(/`([a-zA-Z][\w.-]{1,63})`\s+tools?\b/g)].map((m) => m[1]!))
+    for (const c of named) candidates.add(c)
     for (const c of candidates) {
       if (toolSet.has(c)) referenced.set(c, (referenced.get(c) ?? 0) + 1)
-      else if (/_/.test(c) && /^(get|list|create|update|delete|find|search|send|cancel|add|remove|set|fetch|run|preview|email|refund|void|archive|query)[_a-z]/.test(c)) unknown.push({ name: c, line: i + 1 })
+      else if (named.has(c) || (/_/.test(c) && /^(get|list|create|update|delete|find|search|send|cancel|add|remove|set|fetch|run|preview|email|refund|void|archive|query)[_a-z]/.test(c))) unknown.push({ name: c, line: i + 1 })
     }
   })
   if (surface) {

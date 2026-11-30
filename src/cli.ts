@@ -11,9 +11,9 @@
 import { parseArgs } from 'node:util'
 import { spawn } from 'node:child_process'
 import { homedir } from 'node:os'
-import { dirname, join, relative, resolve } from 'node:path'
+import { delimiter, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -121,6 +121,12 @@ async function main() {
   const demo = !!values.demo || positionals[0] === 'demo'
   let explicit: Target | undefined
   const bare = demo ? undefined : positionals.join(' ').trim()
+  // A lone word that isn't a program is most likely a command this version doesn't have
+  // (a typo, or a newer skill on an older CLI). Starting it as a server would hang.
+  if (bare && positionals.length === 1 && !/^https?:\/\//.test(bare) && !/[\s/\\.]/.test(bare) && !onPath(bare)) {
+    console.error(`Unknown command "${bare}" in mcp-dev-studio ${pkg.version}. To test a stdio server, pass its full command, e.g. "node server.js".\n\n${HELP}`)
+    process.exit(2)
+  }
   const targetUrl = values.url ?? (bare && /^https?:\/\//.test(bare) ? bare : undefined)
   if (targetUrl) {
     const headers: Record<string, string> = {
@@ -139,7 +145,7 @@ async function main() {
   if (command === 'skill' || command === 'setup') {
     // Inside the repo: relative. In the private store: ~/… so the path reads the same for everyone.
     const rel = (p: string) => (relative(project, p).startsWith('..') ? p.replace(homedir(), '~') : relative(project, p) || '.')
-    const text = loopSkill({ store: rel(ws.store.root), skills: rel(ws.skills.dir), tests: rel(ws.store.testsDir), server: ws.store.savedServer()?.name ?? 'the MCP server', version: pkg.version })
+    const text = loopSkill({ store: rel(ws.store.root), skills: rel(ws.skills.dir), tests: rel(ws.store.testsDir), server: ws.store.savedServer()?.name ?? autoPick(await discover(project))?.name ?? 'the MCP server', version: pkg.version })
     if (values.print) return void process.stdout.write(text)
     for (const dir of SKILL_DIRS) {
       mkdirSync(join(project, dir), { recursive: true })
@@ -296,6 +302,11 @@ async function main() {
       (e: Error) => console.error(`  ! ${e.message.split('\n')[0]}\n    Fix it, or pick another server in the browser.`),
     )
   }
+}
+
+function onPath(cmd: string) {
+  const exts = process.platform === 'win32' ? (process.env.PATHEXT ?? '.EXE;.CMD;.BAT').split(';') : ['']
+  return (process.env.PATH ?? '').split(delimiter).some((dir) => exts.some((ext) => dir && existsSync(join(dir, cmd + ext))))
 }
 
 function openBrowser(url: string) {

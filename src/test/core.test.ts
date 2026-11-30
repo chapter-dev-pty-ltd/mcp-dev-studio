@@ -135,6 +135,9 @@ test('skill lint catches tool names the server does not have', () => {
   const r = lintSkill('---\nname: x\ndescription: A skill for billing customers in ledgerly end to end.\n---\nUse `find_customer` then `refund_invoice`.', conn.surface)
   assert.deepEqual(r.referenced, ['find_customer'])
   assert.ok(r.issues.some((i) => i.severity === 'error' && /refund_invoice/.test(i.message) && i.line === 5))
+  // One-word names count when the text calls them a tool.
+  const named = lintSkill('---\nname: x\ndescription: A skill for billing customers in ledgerly end to end.\n---\nUse the `find` tool, then `jq` to filter.', conn.surface)
+  assert.deepEqual(named.issues.filter((i) => i.severity === 'error').map((i) => i.message), ['`find` is not a tool on ledgerly'])
 })
 
 test('check lists skills, their lint, and the trigger tests they lack', () => {
