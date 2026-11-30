@@ -9,7 +9,7 @@ MCP Dev Studio lets you:
 1. **Test your MCP locally:** see if agents call the right tool and load the right skill.
 2. **Run evals:** repeat every test in Claude Code and Codex and get a pass rate.
 3. **Compare models:** one prompt, several agents and models, answers side by side.
-4. **Auto-fix with your agent:** it rewrites your tool descriptions and skills until the tests pass.
+4. **Auto-fix with your agent:** it writes tests aimed at your weak spots, then fixes your tool descriptions and skills until they pass.
 
 ![The Playground: one request answered side by side by Claude Code on Opus 5.5, Claude Code on Haiku 5.5 and Codex on GPT-6.1 Terra. Each card shows that the agent used the server and loaded the billing skill, every tool call with its timing, and the invoice preview the server rendered](docs/playground.png)
 
