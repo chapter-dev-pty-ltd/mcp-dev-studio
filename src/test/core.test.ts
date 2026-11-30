@@ -412,3 +412,10 @@ test('eval notices a loop skill written by an older version', () => {
   assert.equal(outdatedSkills(dir, '0.2.0').length, 2)
   assert.equal(outdatedSkills(dir, '0.1.0').length, 1) // a newer skill than the CLI isn't nagged about
 })
+
+test('loop skill tells the agent to ask first, not assume prod/writes/UI', () => {
+  const text = loopSkill({ store: 's', skills: 'skills', tests: 't', server: 'todos' })
+  assert.ok(text.indexOf('## Before you start') < text.indexOf('## Write tests that can fail'), 'ask-first comes before writing tests')
+  assert.ok(text.indexOf('## Before you start') < text.indexOf('## The loop'), 'ask-first comes before the loop')
+  for (const s of ['Never point tests at a production', 'forge credentials', 'hide every tool', 'npx @chapterdev/mcp-dev-studio open']) assert.ok(text.includes(s), s)
+})

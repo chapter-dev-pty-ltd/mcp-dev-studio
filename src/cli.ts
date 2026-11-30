@@ -38,6 +38,7 @@ Usage (run with npx @chapterdev/mcp-dev-studio …)
   mcp-dev-studio "node server.js"              A stdio server
   mcp-dev-studio http://localhost:3001/mcp     An HTTP server (Streamable HTTP, falls back to SSE)
   mcp-dev-studio demo                          Built-in messy SaaS MCP server
+  mcp-dev-studio open                          Open the studio for this folder (start it if needed)
   mcp-dev-studio eval [--journey <name>]       Run saved tests in real agents, print pass rates
   mcp-dev-studio setup                         Teach Claude Code / Codex here to iterate with the studio
   mcp-dev-studio proxy --stdio "<cmd>" | --url Transparent MCP proxy that records usage
@@ -64,7 +65,7 @@ Keys: ANTHROPIC_API_KEY / OPENAI_API_KEY, or Settings in the UI.`
 
 async function main() {
   const argv = process.argv.slice(2)
-  const COMMANDS = ['serve', 'eval', 'proxy', 'demo-server', 'skill', 'setup']
+  const COMMANDS = ['serve', 'eval', 'proxy', 'demo-server', 'skill', 'setup', 'open']
   const command = argv[0] && COMMANDS.includes(argv[0]) ? argv.shift()! : 'serve'
   const { values, positionals } = parseArgs({
     args: argv,
@@ -105,7 +106,7 @@ async function main() {
     await import('./demo/stdio.js')
     return
   }
-  if (!['serve', 'eval', 'proxy', 'skill', 'setup'].includes(command)) {
+  if (!['serve', 'eval', 'proxy', 'skill', 'setup', 'open'].includes(command)) {
     console.error(`Unknown command "${command}".\n\n${HELP}`)
     process.exit(2)
   }
@@ -142,6 +143,41 @@ async function main() {
       console.log(`  wrote ${dir}/SKILL.md`)
     }
     console.log(`\n  Claude Code and Codex in this folder now know how to test and tune your server with mcp-dev-studio.\n  Try: "test how agents use this server and fix what fails"  ·  keep \`npx @chapterdev/mcp-dev-studio\` open to watch\n`)
+    return
+  }
+
+  // ── open: make a studio for this folder appear (starting one in the background if needed) ──
+  // So an agent mid-loop can show the person the UI and keep working: this returns, the studio stays up.
+  if (command === 'open') {
+    const first = Number(values.port ?? process.env.PORT ?? 4300)
+    const studioFor = (p: number) =>
+      fetch(`http://127.0.0.1:${p}/api/state`, { signal: AbortSignal.timeout(800) })
+        .then((r) => r.json() as Promise<{ project?: string }>)
+        .then((st) => (st.project === project ? p : undefined))
+        .catch(() => undefined)
+    const find = async () => {
+      for (let p = first; p < first + 20; p++) {
+        const hit = await studioFor(p)
+        if (hit) return hit
+      }
+      return undefined
+    }
+    let port = await find()
+    if (!port) {
+      // Start `serve` detached; it outlives this command. Pass through the same connection flags.
+      spawn(process.execPath, [process.argv[1]!, 'serve', ...argv.filter((a) => a !== '--no-open'), '--no-open'], { stdio: 'ignore', detached: true }).on('error', () => {}).unref()
+      for (let i = 0; i < 40 && !port; i++) {
+        await new Promise((r) => setTimeout(r, 500))
+        port = await find()
+      }
+    }
+    if (!port) {
+      console.error('\n  Could not start the studio. Run `npx @chapterdev/mcp-dev-studio` yourself to see why.\n')
+      process.exit(1)
+    }
+    const openUrl = `http://localhost:${port}`
+    console.log(`\n  Studio open for this folder.\n\n  → ${openUrl}\n`)
+    openBrowser(openUrl)
     return
   }
 

@@ -18,6 +18,14 @@ ${p.version ? `\n<!-- Written by mcp-dev-studio ${p.version}. Update with: npx @
 
 mcp-dev-studio runs saved tests against ${p.server} in real Claude Code and Codex, several times each, and records every run as an attempt. The person you're working with may have the studio open (\`npx @chapterdev/mcp-dev-studio\`); it shows each run live and the history of attempts, so leave notes that read well there.
 
+## Before you start, ask
+
+Don't guess at these three — a wrong guess tests the wrong server or changes real data. Ask the person in one message and wait for the answer:
+
+- **Which server?** Test a **local or development** server. Never point tests at a production URL, and never read, reuse, or forge credentials to reach one (no secrets from the environment, keychains, or a cloud project). If the only server you can reach is production, stop and ask them to start a local one.
+- **Read-only, or may tests change data?** By default, hide every tool that spends money, sends messages, or creates, changes, or deletes data (set \`hidden\` in the overrides), and tell them which you hid. Test a write tool only once they confirm the target is safe to change.
+- **Watch it live?** Offer to open the studio so they can follow along: \`npx @chapterdev/mcp-dev-studio open\`. It opens the UI for this folder (starting it if needed) and returns, so you can keep working.
+
 ## Write tests that can fail
 
 The loop only finds what the tests probe, and happy-path tests usually pass. Before the baseline, read the server's tools (descriptions and parameters) and its skills, and list every weak spot you notice. Write at least one test aimed at each:
