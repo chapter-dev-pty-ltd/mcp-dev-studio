@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { McpConnection } from '../mcp/connection.js'
-import { AgentSession, type RunEvent } from '../agent/runner.js'
+import { AgentSession, FlagTracker, type RunEvent } from '../agent/runner.js'
 import type { ModelReply, Provider, Turn } from '../agent/providers.js'
 import { buildProductMap } from '../analysis/surface.js'
 import { lintSurface } from '../analysis/lint.js'
@@ -17,6 +17,8 @@ import { checkAssertions, type Journey } from '../eval/journeys.js'
 import { Store } from '../store.js'
 import { aggregate } from '../analytics/aggregate.js'
 import { simulatedTraffic } from '../demo/seed.js'
+import { listenFrom } from '../server/listen.js'
+import express from 'express'
 
 const demo = join(dirname(fileURLToPath(import.meta.url)), '..', 'demo', 'stdio.js')
 let conn: McpConnection
@@ -364,4 +366,26 @@ test('names from requests cannot climb out of the store', async () => {
   const store = new Store(mkdtempSync(join(tmpdir(), 'studio-safe-')))
   assert.throws(() => store.saveJourney('../../evil', {}))
   assert.throws(() => store.run('../secrets'))
+})
+
+test('the studio skips a port that is already taken', async () => {
+  const first = await listenFrom(() => express(), 47300)
+  assert.ok(first)
+  const second = await listenFrom(() => express(), first.port)
+  assert.ok(second)
+  assert.notEqual(second.port, first.port)
+  first.server.close()
+  second.server.close()
+})
+
+test('looping means stuck, not busy', () => {
+  const busy = new FlagTracker()
+  const done = [101, 102, 103].map((id) => busy.flags('complete', { todo: String(id) }, false, '{}', 10))
+  assert.deepEqual(done, [[], [], []])
+  const stuck = new FlagTracker()
+  const same = [1, 2, 3].map(() => stuck.flags('get_items', {}, false, '[]', 10))
+  assert.ok(!same[1]!.includes('loop') && same[2]!.includes('loop'))
+  const failing = new FlagTracker()
+  const tries = ['a', 'b', 'c'].map((todo) => failing.flags('complete', { todo }, true, 'Error: not found', 10))
+  assert.ok(!tries[1]!.includes('loop') && tries[2]!.includes('loop'))
 })

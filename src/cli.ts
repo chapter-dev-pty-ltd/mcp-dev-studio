@@ -16,9 +16,9 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import type { Server } from 'node:http'
 import { splitCommand } from './mcp/connection.js'
 import { createApp } from './server/app.js'
+import { listenFrom } from './server/listen.js'
 import { runEvalCli } from './eval/cli.js'
 import { fileSink, httpSink, recordingPipe } from './analytics/recorder.js'
 import { DEMO_ENTRY, Workspace, type OpenChoice } from './workspace.js'
@@ -44,8 +44,8 @@ Usage (run with npx @chapterdev/mcp-dev-studio …)
   mcp-dev-studio demo-server                   Run the demo server over stdio
 
 Options
-  --skills <dir>        SKILL.md folder to co-edit (default .mcp-dev-studio/skills)
-  --store <dir>         Data dir (default ./.mcp-dev-studio; demo uses .mcp-dev-studio/demo)
+  --skills <dir>        SKILL.md folder to co-edit (default skills/, .claude/skills or .agents/skills)
+  --store <dir>         Data dir (default ~/.mcp-dev-studio/projects/<repo>)
   --cwd <dir>           Working directory for --stdio
   --header "K: V"       HTTP header for --url (repeatable)
   --token-file <path>   Read a bearer token for --url from a file (keeps it out of ps)
@@ -150,7 +150,7 @@ async function main() {
     if (demo) return { choice: { demo: true, target: explicit! }, why: 'built-in demo', found: 0 }
     if (explicit) return { choice: { target: explicit, save: command === 'serve' }, why: 'from the command line', found: 0 }
     const saved = ws.store.savedServer()
-    if (saved) return { choice: saved, why: 'from .mcp-dev-studio/server.json', found: 0 }
+    if (saved) return { choice: saved, why: 'the server you picked last time', found: 0 }
     const list = await discover(project)
     const pick = autoPick(list)
     return pick ? { choice: { name: pick.name, target: pick.target, start: pick.start, save: true }, why: `found in ${pick.from}`, found: list.length } : { why: '', found: list.length }
@@ -212,22 +212,15 @@ async function main() {
       return
     }
   }
-  let server: Server | undefined
-  let port = first
-  for (; port < first + 20; port++) {
-    const app = createApp({ workspace: ws, uiDir: join(here, 'ui'), version: pkg.version, ingestUrl: `http://127.0.0.1:${port}/api/ingest` })
-    server = await new Promise<Server | undefined>((ok) => {
-      const s = app.listen(port, '127.0.0.1', () => ok(s)).once('error', () => ok(undefined))
-    })
-    if (server) break
-  }
-  if (!server) {
+  const started = await listenFrom((port) => createApp({ workspace: ws, uiDir: join(here, 'ui'), version: pkg.version, ingestUrl: `http://127.0.0.1:${port}/api/ingest` }), first)
+  if (!started) {
     console.error(`Ports ${first}–${first + 19} are all in use. Pass --port <n>.`)
     process.exit(2)
   }
+  const { server, port } = started
   const url = `http://localhost:${port}`
   const shutdown = async () => {
-    server!.close()
+    server.close()
     await ws.close()
     process.exit(0)
   }

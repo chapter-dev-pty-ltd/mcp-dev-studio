@@ -134,7 +134,7 @@ export function Tests() {
             </div>
             <div className="mt-3 divide-y divide-line border-y border-line">
               {g.tests.map((t) => (
-                <Row key={t.slug} t={t} live={live[t.slug]} running={running.includes(t.slug)} open={open === t.slug} server={server} onToggle={() => setOpen(open === t.slug ? undefined : t.slug)} onRun={() => void run(t)} onEdit={() => setEditing(t)} />
+                <Row key={t.slug} t={t} live={live[t.slug]} away={outside[0] && !outside[0].done ? outside[0].tests.find((x) => x.slug === t.slug && x.state !== 'done') : undefined} running={running.includes(t.slug)} open={open === t.slug} server={server} onToggle={() => setOpen(open === t.slug ? undefined : t.slug)} onRun={() => void run(t)} onEdit={() => setEditing(t)} />
               ))}
               {!g.tests.length && <div className="py-8 text-center text-sm text-faint">No tests yet. Have a conversation in the Playground and choose “Save as test”.</div>}
             </div>
@@ -155,11 +155,12 @@ export function Tests() {
   )
 }
 
-function Row({ t, live, running, open, server, onToggle, onRun, onEdit }: { t: Test; live?: Live; running: boolean; open: boolean; server: string; onToggle: () => void; onRun: () => void; onEdit: () => void }) {
+function Row({ t, live, away, running, open, server, onToggle, onRun, onEdit }: { t: Test; live?: Live; away?: LiveRun['tests'][number]; running: boolean; open: boolean; server: string; onToggle: () => void; onRun: () => void; onEdit: () => void }) {
   const [view, setView] = useState(0)
   const results = live ? live.trials : (t.last?.trials ?? [])
   const result = live?.result ?? (live ? undefined : t.last)
-  const n = Math.max(t.trials ?? 3, results.length)
+  // As many dots as runs, so a finished one-run result doesn't read as 1 of 3.
+  const n = live ? Math.max(t.trials ?? 3, results.length) : results.length || (t.trials ?? 3)
   const done = results.filter(Boolean) as TrialResult[]
   const used = done.filter((r) => r.summary.host?.usedServer || r.summary.toolCalls > 0).length
   const passed = done.filter((r) => r.pass).length
@@ -171,10 +172,13 @@ function Row({ t, live, running, open, server, onToggle, onRun, onEdit }: { t: T
     <div>
       <button onClick={onToggle} className="flex w-full items-start gap-3 py-3.5 text-left">
         <div className="mt-1.5 flex w-14 shrink-0 gap-0.5">
-          {Array.from({ length: n }, (_, i) => {
-            const r = results[i]
-            return <span key={i} className={cx('size-2.5 rounded-full', !r ? (running ? 'bg-line-strong pulse' : 'bg-line') : r.pass ? 'bg-good' : 'bg-bad', !live && r && 'opacity-60')} />
-          })}
+          {away
+            ? // Running from the terminal right now: follow it instead of showing the last result.
+              Array.from({ length: away.total }, (_, i) => <span key={i} className={cx('size-2.5 rounded-full', away.trials[i] === undefined ? (away.state === 'running' && i === away.trials.length ? 'bg-warn pulse' : 'bg-line') : away.trials[i] ? 'bg-good' : 'bg-bad')} />)
+            : Array.from({ length: n }, (_, i) => {
+                const r = results[i]
+                return <span key={i} className={cx('size-2.5 rounded-full', !r ? (running ? 'bg-line-strong pulse' : 'bg-line') : r.pass ? 'bg-good' : 'bg-bad', !live && r && 'opacity-60')} />
+              })}
         </div>
         <span className="min-w-0 flex-1">
           {t.skill ? (
@@ -193,7 +197,9 @@ function Row({ t, live, running, open, server, onToggle, onRun, onEdit }: { t: T
               This project has no skill named {t.missingSkills.join(' or ')}, so this test can’t catch a skill problem.
             </span>
           )}
-          {done.length > 0 && (
+          {away ? (
+            <span className="mt-1 block text-xs text-faint">{away.state === 'running' ? 'Running in the terminal…' : 'Waiting to run in the terminal'}</span>
+          ) : done.length > 0 && (
             <span className="mt-1 block text-xs text-faint">
               <span className={passed === done.length ? 'text-good' : passed ? 'text-warn' : 'text-bad'}>passed {passed}/{done.length}</span>
               {t.assertions.usesServer !== false && <> · used {server} {used}/{done.length}</>}
@@ -339,7 +345,7 @@ function OutsideRun({ run }: { run: LiveRun }) {
     <section className="mt-8 rounded-xl border border-line px-4 py-3">
       <div className="flex items-center gap-2 text-sm">
         {run.done ? <span className={cx('size-2 rounded-full', passed === run.tests.length ? 'bg-good' : 'bg-bad')} /> : <Spinner />}
-        <span className="font-medium">{run.done ? `${passed}/${run.tests.length} tests passed` : `Running ${done}/${total}`}</span>
+        <span className="font-medium">{run.done ? `${passed}/${run.tests.length} tests passed` : `Running: ${done}/${total} runs`}</span>
         <span className="text-faint">
           {run.source === 'ci' ? 'in CI' : 'from the terminal'} · {run.host} · {fmt.ago(run.startedAt)}
         </span>

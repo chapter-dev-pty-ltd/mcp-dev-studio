@@ -171,7 +171,7 @@ function LiveBadge() {
   return (
     <button onClick={() => go('tests')} className="flex h-8 items-center gap-2 rounded-lg px-2.5 text-sm text-muted hover:bg-hover hover:text-fg">
       <span className="size-2 rounded-full bg-warn pulse" />
-      Running {done}/{total} {running.every((r) => r.source === 'ci') ? 'in CI' : 'from terminal'}
+      Running {done}/{total} runs {running.every((r) => r.source === 'ci') ? 'in CI' : 'from terminal'}
     </button>
   )
 }

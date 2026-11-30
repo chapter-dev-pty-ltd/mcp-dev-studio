@@ -169,16 +169,21 @@ export function newSessionId() {
 export class FlagTracker {
   private seen = new Map<string, number>()
   private lastErr = new Map<string, boolean>()
-  private streak = { name: '', n: 0 }
+  /** The same tool failing call after call. */
+  private failing = { name: '', n: 0 }
   flags(name: string, args: unknown, isError: boolean, text: string, tokens: number): Flag[] {
     const flags: Flag[] = []
     const key = name + JSON.stringify(args)
-    if (this.seen.has(key)) flags.push('repeat')
-    this.seen.set(key, (this.seen.get(key) ?? 0) + 1)
+    const times = (this.seen.get(key) ?? 0) + 1
+    this.seen.set(key, times)
+    if (times > 1) flags.push('repeat')
     if (this.lastErr.get(name) === true) flags.push('retry')
     this.lastErr.set(name, isError)
-    this.streak = this.streak.name === name ? { name, n: this.streak.n + 1 } : { name, n: 1 }
-    if (this.streak.n >= 3) flags.push('loop')
+    // Looping means stuck: the same call a third time, or a third failure in a row from
+    // one tool. Calling a tool again with new arguments (three to-dos, three customers)
+    // is normal work.
+    this.failing = !isError ? { name: '', n: 0 } : this.failing.name === name ? { name, n: this.failing.n + 1 } : { name, n: 1 }
+    if (times >= 3 || this.failing.n >= 3) flags.push('loop')
     if (tokens > 1500) flags.push('bloated')
     if (isError && text.replace(/^(mcp )?error:?\s*/i, '').trim().length < 16) flags.push('vague_error')
     return flags

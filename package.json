@@ -1,6 +1,6 @@
 {
   "name": "@chapterdev/mcp-dev-studio",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Test your MCP server and skills in real Claude Code and Codex, watch every run live, and let Claude iterate until they pass.",
   "license": "MIT",
   "author": "Chapter Dev Pty Ltd",
@@ -23,7 +23,7 @@
   ],
   "type": "module",
   "bin": {
-    "mcp-dev-studio": "./bin/mcp-dev-studio.js"
+    "mcp-dev-studio": "bin/mcp-dev-studio.js"
   },
   "files": [
     "bin",
