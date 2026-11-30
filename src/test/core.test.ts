@@ -18,6 +18,7 @@ import { Store } from '../store.js'
 import { aggregate } from '../analytics/aggregate.js'
 import { simulatedTraffic } from '../demo/seed.js'
 import { listenFrom } from '../server/listen.js'
+import { loopSkill } from '../agent/loop-skill.js'
 import express from 'express'
 
 const demo = join(dirname(fileURLToPath(import.meta.url)), '..', 'demo', 'stdio.js')
@@ -388,4 +389,12 @@ test('looping means stuck, not busy', () => {
   const failing = new FlagTracker()
   const tries = ['a', 'b', 'c'].map((todo) => failing.flags('complete', { todo }, true, 'Error: not found', 10))
   assert.ok(!tries[1]!.includes('loop') && tries[2]!.includes('loop'))
+})
+
+test('loop skill asks for tests aimed at weak spots, not just the happy path', () => {
+  const text = loopSkill({ store: '.mcp-dev-studio', skills: 'skills', tests: '.mcp-dev-studio/journeys', server: 'todos' })
+  assert.match(text, /^---\nname: mcp-dev-studio\ndescription: .+\n---\n/)
+  assert.ok(text.indexOf('## Write tests that can fail') < text.indexOf('## The loop'), 'weak-spot tests come before the baseline')
+  for (const s of ['parameter descriptions', 'Overlapping tools', 'expectSkills', 'forbidSkills', 'passes on its first run', 'only the agents the person asked for']) assert.ok(text.includes(s), s)
+  assert.ok(text.includes('against todos') && text.includes('`skills/`'))
 })

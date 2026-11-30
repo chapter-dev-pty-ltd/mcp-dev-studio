@@ -12,6 +12,19 @@ description: Improve an MCP server's tool descriptions or its SKILL.md files by 
 
 mcp-dev-studio runs saved tests against ${p.server} in real Claude Code and Codex, several times each, and records every run as an attempt. The person you're working with may have the studio open (\`npx @chapterdev/mcp-dev-studio\`); it shows each run live and the history of attempts, so leave notes that read well there.
 
+## Write tests that can fail
+
+The loop only finds what the tests probe, and happy-path tests usually pass. Before the baseline, read the server's tools (descriptions and parameters) and its skills, and list every weak spot you notice. Write at least one test aimed at each:
+
+- **Vague or missing parameter descriptions**: ask the way a person would, not the way the schema wants. If a parameter takes an id but doesn't say so, ask to act on the item by its name.
+- **Bare tool descriptions**: a prompt that needs what the description leaves out, like allowed values or formats.
+- **Overlapping tools**: a prompt only one of them should handle, with \`forbidTools\` for the other.
+- **Over-broad or vague skill descriptions**: a should-load test (\`expectSkills\`) and a shouldn't-load test (\`forbidSkills\`) on a nearby but unrelated prompt.
+
+Make the checks strict enough to catch the agent working around the flaw. A capable agent recovers from a failed call with extra lookups and still gets there, so set \`maxToolCalls\` to what a clear description would need, or have \`judge\` require no failed tool calls.
+
+Test only the agents the person asked for (\`--host claude-code\` if they said Claude Code); otherwise both.
+
 ## The loop
 
 1. **Baseline.** \`npx @chapterdev/mcp-dev-studio eval --json --host claude-code,codex --note "baseline"\`
@@ -20,7 +33,9 @@ mcp-dev-studio runs saved tests against ${p.server} in real Claude Code and Code
 4. **Rerun what failed**, saying what you changed: \`npx @chapterdev/mcp-dev-studio eval --json --failed --host <same hosts> --note "<the change, in a few words>"\`. \`sinceLastAttempt.tests\` says which tests were fixed or broke.
 5. **Check for regressions** with a full run once the failures pass. A change that fixes one test and breaks another isn't done.
 6. **Keep or revert.** If an attempt made things worse, undo the change before trying the next idea.
-7. **Stop** when everything passes on both agents, or after about five attempts without progress. Then say what you changed, what each attempt showed, and what's still failing.
+7. **Stop** when everything passes, or after about five attempts without progress. Then say what you changed, what each attempt showed, and what's still failing.
+
+A suite that passes on its first run hasn't found anything yet. Before calling it done, check the transcripts for workarounds (failed calls, extra lookups, guessed values), add harder tests for the weak spots you listed, and run again. If a weak spot still won't fail, say so rather than leaving it out.
 
 Agents vary, so results are rates. Explore with \`--trials 1\` and confirm with the default (3) before calling something fixed. Every run is real agent time; rerun only what you need.
 
@@ -33,7 +48,7 @@ Agents vary, so results are rates. Explore with \`--trials 1\` and confirm with 
 
 ## Tests
 
-Tests are JSON files in \`${p.tests}/\`. Add one when the person describes behaviour no test covers:
+Tests are JSON files in \`${p.tests}/\`. Add one for each weak spot (see above), and when the person describes behaviour no test covers:
 
 \`\`\`json
 {
