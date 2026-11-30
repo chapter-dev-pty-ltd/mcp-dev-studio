@@ -395,7 +395,7 @@ test('loop skill asks for tests aimed at weak spots, not just the happy path', (
   const text = loopSkill({ store: '.mcp-dev-studio', skills: 'skills', tests: '.mcp-dev-studio/journeys', server: 'todos' })
   assert.match(text, /^---\nname: mcp-dev-studio\ndescription: .+\n---\n/)
   assert.ok(text.indexOf('## Write tests that can fail') < text.indexOf('## The loop'), 'weak-spot tests come before the baseline')
-  for (const s of ['parameter descriptions', 'Overlapping tools', 'expectSkills', 'forbidSkills', 'passes on its first run', 'only the agents the person asked for']) assert.ok(text.includes(s), s)
+  for (const s of ['parameter descriptions', 'Overlapping tools', 'expectSkills', 'forbidSkills', 'passes on its first run']) assert.ok(text.includes(s), s)
   assert.ok(text.includes('against todos') && text.includes('`skills/`'))
 })
 
@@ -419,4 +419,10 @@ test('loop skill starts collaboratively and asks before assuming', () => {
   assert.ok(intro > -1, 'has the collaborative opening')
   assert.ok(intro < text.indexOf('## Write tests that can fail') && intro < text.indexOf('## The loop'), 'opening comes first')
   for (const s of ['What are you trying to do', 'Never point tests at a production', 'forge credentials', 'hide every tool', 'npx @chapterdev/mcp-dev-studio open']) assert.ok(text.includes(s), s)
+})
+
+test('loop skill uses the agent it runs in, not a which-agent question', () => {
+  const text = loopSkill({ store: 's', skills: 'skills', tests: 't', server: 'todos' })
+  assert.ok(text.includes("the agent you're running in"), 'defaults to the current agent')
+  assert.ok(!text.includes('otherwise both'), 'no both-agents default')
 })
