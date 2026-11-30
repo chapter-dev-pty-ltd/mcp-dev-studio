@@ -5,7 +5,7 @@ import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { mkdtempSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { McpConnection } from '../mcp/connection.js'
 import { AgentSession, FlagTracker, type RunEvent } from '../agent/runner.js'
@@ -18,7 +18,7 @@ import { Store } from '../store.js'
 import { aggregate } from '../analytics/aggregate.js'
 import { simulatedTraffic } from '../demo/seed.js'
 import { listenFrom } from '../server/listen.js'
-import { loopSkill } from '../agent/loop-skill.js'
+import { loopSkill, outdatedSkills } from '../agent/loop-skill.js'
 import express from 'express'
 
 const demo = join(dirname(fileURLToPath(import.meta.url)), '..', 'demo', 'stdio.js')
@@ -397,4 +397,18 @@ test('loop skill asks for tests aimed at weak spots, not just the happy path', (
   assert.ok(text.indexOf('## Write tests that can fail') < text.indexOf('## The loop'), 'weak-spot tests come before the baseline')
   for (const s of ['parameter descriptions', 'Overlapping tools', 'expectSkills', 'forbidSkills', 'passes on its first run', 'only the agents the person asked for']) assert.ok(text.includes(s), s)
   assert.ok(text.includes('against todos') && text.includes('`skills/`'))
+})
+
+test('eval notices a loop skill written by an older version', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'skill-'))
+  const put = (sub: string, text: string) => {
+    mkdirSync(join(dir, sub), { recursive: true })
+    writeFileSync(join(dir, sub, 'SKILL.md'), text)
+  }
+  const args = { store: 's', skills: 'skills', tests: 't', server: 'x' }
+  put('.claude/skills/mcp-dev-studio', loopSkill({ ...args, version: '0.1.1' }))
+  put('.agents/skills/mcp-dev-studio', loopSkill(args)) // 0.1.0 wrote no stamp
+  assert.deepEqual(outdatedSkills(dir, '0.1.1'), [join('.agents/skills/mcp-dev-studio', 'SKILL.md')])
+  assert.equal(outdatedSkills(dir, '0.2.0').length, 2)
+  assert.equal(outdatedSkills(dir, '0.1.0').length, 1) // a newer skill than the CLI isn't nagged about
 })

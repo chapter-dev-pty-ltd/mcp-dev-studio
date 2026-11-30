@@ -25,7 +25,7 @@ import { DEMO_ENTRY, Workspace, type OpenChoice } from './workspace.js'
 import { autoPick, discover } from './discover.js'
 import { detectClaudeCode } from './hosts/claude-code.js'
 import { detectCodex } from './hosts/codex.js'
-import { loopSkill } from './agent/loop-skill.js'
+import { SKILL_DIRS, loopSkill, outdatedSkills } from './agent/loop-skill.js'
 import type { HostId, Overrides, Target, TrafficEvent } from './types.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -134,9 +134,9 @@ async function main() {
   if (command === 'skill' || command === 'setup') {
     // Inside the repo: relative. In the private store: ~/… so the path reads the same for everyone.
     const rel = (p: string) => (relative(project, p).startsWith('..') ? p.replace(homedir(), '~') : relative(project, p) || '.')
-    const text = loopSkill({ store: rel(ws.store.root), skills: rel(ws.skills.dir), tests: rel(ws.store.testsDir), server: ws.store.savedServer()?.name ?? 'the MCP server' })
+    const text = loopSkill({ store: rel(ws.store.root), skills: rel(ws.skills.dir), tests: rel(ws.store.testsDir), server: ws.store.savedServer()?.name ?? 'the MCP server', version: pkg.version })
     if (values.print) return void process.stdout.write(text)
-    for (const dir of ['.claude/skills/mcp-dev-studio', '.agents/skills/mcp-dev-studio']) {
+    for (const dir of SKILL_DIRS) {
       mkdirSync(join(project, dir), { recursive: true })
       writeFileSync(join(project, dir, 'SKILL.md'), text)
       console.log(`  wrote ${dir}/SKILL.md`)
@@ -195,6 +195,9 @@ async function main() {
       await ws.close()
       process.exit(2)
     }
+    // Agents read this too, so an upgrade's better instructions reach them.
+    const stale = outdatedSkills(project, pkg.version)
+    if (stale.length) console.error(`Note: the mcp-dev-studio skill in ${stale.join(' and ')} is from an older version. Run \`npx @chapterdev/mcp-dev-studio setup\` to update it.`)
     const code = await runEvalCli({ conn: ws.conn, store: ws.store, skills: ws.skills, filter: values.journey, json: values.json, trials: values.trials ? Number(values.trials) : undefined, failed: values.failed, note: values.note, hosts: values.host ? (values.host.split(',').map((h) => h.trim()).filter(Boolean) as HostId[]) : undefined })
     await ws.close()
     process.exit(code)
