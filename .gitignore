@@ -1,0 +1,25 @@
+node_modules/
+dist/
+*.tgz
+
+# Local studio data (older versions kept it in the repo)
+.mcp-dev-studio/
+
+# Files `mcp-dev-studio skill` or a local agent may write while developing
+.claude/
+.agents/
+
+# Secrets and machine-specific files
+.env
+.env.*
+*.pem
+*.key
+*.mcp-token
+secrets.json
+
+# OS and editor noise
+.DS_Store
+*.log
+coverage/
+.vscode/
+.idea/

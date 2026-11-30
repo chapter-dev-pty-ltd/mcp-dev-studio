@@ -1,0 +1,67 @@
+// The skill that teaches a coding agent (Claude Code, Codex) to iterate on an
+// MCP server and its skills with mcp-dev-studio, while a person watches in the UI.
+// `mcp-dev-studio skill` writes it into the project.
+
+export function loopSkill(p: { store: string; skills: string; tests: string; server: string }) {
+  return `---
+name: mcp-dev-studio
+description: Improve an MCP server's tool descriptions or its SKILL.md files by testing them in real agents (Claude Code, Codex) with mcp-dev-studio, then changing one thing at a time until the tests pass. Use when asked to fix, tune or test how agents use this MCP server or its skills, or why a skill does or doesn't load.
+---
+
+# Iterating with mcp-dev-studio
+
+mcp-dev-studio runs saved tests against ${p.server} in real Claude Code and Codex, several times each, and records every run as an attempt. The person you're working with may have the studio open (\`npx @chapterdev/mcp-dev-studio\`); it shows each run live and the history of attempts, so leave notes that read well there.
+
+## The loop
+
+1. **Baseline.** \`npx @chapterdev/mcp-dev-studio eval --json --host claude-code,codex --note "baseline"\`
+2. **Read why it failed.** In the JSON, each failing test has \`failures\` (check, detail, how many runs) and \`transcripts\`. Open a transcript before guessing: \`events\` shows every tool call and what the agent said.
+3. **Change one thing** that explains the failure (see "What to change").
+4. **Rerun what failed**, saying what you changed: \`npx @chapterdev/mcp-dev-studio eval --json --failed --host <same hosts> --note "<the change, in a few words>"\`. \`sinceLastAttempt.tests\` says which tests were fixed or broke.
+5. **Check for regressions** with a full run once the failures pass. A change that fixes one test and breaks another isn't done.
+6. **Keep or revert.** If an attempt made things worse, undo the change before trying the next idea.
+7. **Stop** when everything passes on both agents, or after about five attempts without progress. Then say what you changed, what each attempt showed, and what's still failing.
+
+Agents vary, so results are rates. Explore with \`--trials 1\` and confirm with the default (3) before calling something fixed. Every run is real agent time; rerun only what you need.
+
+## What to change
+
+- **A skill doesn't load, or loads when it shouldn't**: its \`description\` in the frontmatter is what agents choose by. Make it say when to use the skill and when not to. Skills are in \`${p.skills}/\`.
+- **The agent picks the wrong tool, or misuses one**: the tool's description. Either edit it in the server's source (the studio restarts the server when files change), or try it first in \`${p.store}/overrides.json\` (\`{ "tool_name": { "description": "..." } }\`), which only changes what agents see in tests.
+- **The skill says the wrong thing**: its body. Name tools in backticks exactly as the server names them.
+- **The test is wrong**: change it, but say so. Never weaken a test just to make it pass; tests are the intent.
+
+## Tests
+
+Tests are JSON files in \`${p.tests}/\`. Add one when the person describes behaviour no test covers:
+
+\`\`\`json
+{
+  "slug": "plain-lookup-skips-playbook",
+  "name": "A plain lookup doesn't load the playbook",
+  "prompts": ["List our projects."],
+  "skills": ["*"],
+  "assertions": {
+    "expectTools": ["list_projects"],
+    "forbidSkills": ["playbook"],
+    "maxTurns": 6
+  },
+  "createdAt": "2026-01-01T00:00:00.000Z"
+}
+\`\`\`
+
+\`prompts\` is the conversation, one user message each. Assertions, all optional:
+- \`usesServer\` (default true): must call at least one of the server's tools.
+- \`expectTools\` / \`forbidTools\`: tool names that must or mustn't be called.
+- \`expectSkills\` / \`forbidSkills\`: skill names that must or mustn't load.
+- \`maxTurns\`, \`maxToolCalls\`, \`maxTokens\`: limits.
+- \`judge\`: plain-language success criteria, graded by a model from the transcript.
+- \`minPasses\`: how many runs must pass (default: all).
+
+Run one test with \`--journey <part of its slug or name>\`.
+
+## Careful
+
+Tests call the real server. If a tool changes real data (creates, sends, deletes), hide it in \`${p.store}/overrides.json\` with \`{ "tool_name": { "hidden": true } }\` unless the test is about that tool, and say so before running.
+`
+}

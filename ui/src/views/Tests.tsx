@@ -1,0 +1,383 @@
+// Every saved test, run N times in the real host. Results are rates, because
+// agents vary: did it reach for your server, load the right skill, get it right?
+import { useEffect, useState } from 'react'
+import { useApp } from '../lib/state'
+import { api, fmt, stream, type Journey, type JourneyResult, type LiveRun, type RunEvent, type SkillWithLint, type TrialResult } from '../lib/api'
+import { Button, Spinner, cx, inputCls } from '../components/ui'
+import { AgentTurn, groupEvents } from './Trace'
+import { History } from './History'
+
+type Test = Journey & { last?: JourneyResult & { at: string; draft?: boolean }; missingSkills?: string[] }
+interface Live {
+  events: RunEvent[][]
+  trials: (TrialResult | undefined)[]
+  result?: JourneyResult
+}
+
+export const blank = (trials: number): Journey => ({ slug: '', name: '', prompts: [''], skills: ['*'], trials, assertions: {}, createdAt: '' })
+
+export function Tests() {
+  const { state, toast, handoff, setHandoff, go, ticks, live: outside, refresh } = useApp()
+  const server = state?.surface?.server.name ?? 'your server'
+  const [tests, setTests] = useState<Test[]>([])
+  const [skills, setSkills] = useState<SkillWithLint[]>([])
+  const [open, setOpen] = useState<string>()
+  const [editing, setEditing] = useState<Journey | null>(null)
+  const [live, setLive] = useState<Record<string, Live>>({})
+  const [running, setRunning] = useState<string[]>([])
+
+  const load = async () => {
+    const [t, s] = await Promise.all([api.get<Test[]>('/api/journeys'), api.get<{ skills: SkillWithLint[] }>('/api/skills')])
+    setTests(t)
+    setSkills(s.skills)
+  }
+  useEffect(() => {
+    void load()
+    if (handoff?.testDraft) {
+      const d = handoff.testDraft
+      setEditing({ ...blank(state?.settings.trials ?? 3), name: d.prompts[0]!.slice(0, 70), prompts: d.prompts, skills: d.skills.length ? d.skills : ['*'], assertions: { expectTools: d.tools, maxTurns: d.turns + 4, judge: 'The request was fully completed, as shown by the tool results.' } })
+      setHandoff(null)
+    }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  // Tests and results written by anyone else (Claude in a terminal, CI) show up as they land.
+  useEffect(() => {
+    if (ticks.tests || ticks.results || ticks.skills) void load()
+  }, [ticks.tests, ticks.results, ticks.skills]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const run = async (t: Test) => {
+    setOpen(t.slug)
+    setRunning((r) => [...r, t.slug])
+    setLive((l) => ({ ...l, [t.slug]: { events: [], trials: [] } }))
+    try {
+      await stream(`/api/journeys/${t.slug}/run`, {}, (l: { trial?: number; event?: RunEvent; type?: string; result?: TrialResult & JourneyResult }) =>
+        setLive((all) => {
+          const cur = all[t.slug] ?? { events: [], trials: [] }
+          if (l.event && l.trial !== undefined) {
+            const ev = [...cur.events]
+            ev[l.trial] = [...(ev[l.trial] ?? []), l.event]
+            return { ...all, [t.slug]: { ...cur, events: ev } }
+          }
+          if (l.type === 'trial_end' && l.trial !== undefined) {
+            const tr = [...cur.trials]
+            tr[l.trial] = l.result as TrialResult
+            return { ...all, [t.slug]: { ...cur, trials: tr } }
+          }
+          if (l.type === 'journey_result') return { ...all, [t.slug]: { ...cur, result: l.result as JourneyResult } }
+          return all
+        }),
+      )
+      await load()
+    } catch (e) {
+      toast((e as Error).message, 'bad')
+    } finally {
+      setRunning((r) => r.filter((x) => x !== t.slug))
+    }
+  }
+  const runAll = async () => {
+    for (const t of tests) await run(t)
+  }
+  const save = async (j: Journey) => {
+    if (!j.name.trim()) return toast('Give it a name', 'bad')
+    const saved = await api.post<Test>('/api/journeys', { ...j, prompts: j.prompts.filter((p) => p.trim()) })
+    setEditing(null)
+    await load()
+    setOpen(saved.slug)
+  }
+  const remove = async (slug: string) => {
+    await api.del(`/api/journeys/${slug}`)
+    setEditing(null)
+    await load()
+  }
+
+  const groups: { title: string; tests: Test[]; skill?: string }[] = [
+    { title: `${server} tasks`, skill: undefined, tests: tests.filter((t) => !t.skill) },
+    ...[...new Set(tests.flatMap((t) => (t.skill ? [t.skill] : [])))].map((k) => ({ title: `Skill: ${k}`, skill: k, tests: tests.filter((t) => t.skill === k) })),
+  ].filter((g) => g.tests.length || !g.skill)
+  // Uses the server saved in .mcp-dev-studio/server.json.
+  const cmd = state?.connection.demo ? 'npx @chapterdev/mcp-dev-studio eval --demo' : 'npx @chapterdev/mcp-dev-studio eval'
+
+  return (
+    <div className="h-full overflow-auto">
+      <div className="mx-auto max-w-3xl px-8 pt-14 pb-24">
+        <div className="flex items-center gap-3">
+          <h1 className="text-[28px] font-semibold tracking-tight">Tests</h1>
+          <div className="ml-auto flex gap-2">
+            {state?.tests.canShare && (
+              <ShareButton
+                shared={state.tests.shared}
+                onChange={async (shared) => {
+                  await api.post('/api/tests/share', { shared })
+                  await refresh()
+                  toast(shared ? 'Tests moved into the repo. Commit .mcp-dev-studio/tests to share them.' : 'Tests are private again')
+                }}
+              />
+            )}
+            <Button variant="ghost" onClick={() => setEditing(blank(state?.settings.trials ?? 3))}>New test</Button>
+            <Button variant="primary" onClick={() => void runAll()} disabled={!tests.length || running.length > 0}>
+              {running.length ? <Spinner /> : null} Run all
+            </Button>
+          </div>
+        </div>
+
+        {/* Only the newest run from outside the UI: an older finished one would just repeat what's below. */}
+        {outside[0] && <OutsideRun key={outside[0].id} run={outside[0]} />}
+
+        {groups.map((g) => (
+          <section key={g.title} className="mt-10">
+            <div className="flex items-baseline">
+              <h2 className="text-sm font-medium text-faint">{g.title}</h2>
+              {g.skill && (
+                <button onClick={() => go('skills', { skill: skills.find((s) => s.name === g.skill)?.id })} className="ml-auto text-xs text-faint hover:text-fg">
+                  Edit skill →
+                </button>
+              )}
+            </div>
+            <div className="mt-3 divide-y divide-line border-y border-line">
+              {g.tests.map((t) => (
+                <Row key={t.slug} t={t} live={live[t.slug]} running={running.includes(t.slug)} open={open === t.slug} server={server} onToggle={() => setOpen(open === t.slug ? undefined : t.slug)} onRun={() => void run(t)} onEdit={() => setEditing(t)} />
+              ))}
+              {!g.tests.length && <div className="py-8 text-center text-sm text-faint">No tests yet. Have a conversation in the Playground and choose “Save as test”.</div>}
+            </div>
+          </section>
+        ))}
+
+        <History />
+
+        <div className="mt-12">
+          <h2 className="text-sm font-medium text-faint">Run in CI</h2>
+          <pre className="mono mt-2 overflow-x-auto rounded-xl bg-raised px-4 py-3 text-[13px] text-muted">{cmd}</pre>
+          <p className="mt-2 text-xs text-faint">Same tests, printed as a table with token diffs, and followed live on this page while it runs. Exits non-zero on failure. Add --json for a machine-readable result.</p>
+        </div>
+      </div>
+
+      {editing && <Editor test={editing} tools={state?.surface?.tools.map((t) => t.name) ?? []} skills={skills} server={server} onSave={save} onDelete={editing.slug ? () => void remove(editing.slug) : undefined} onClose={() => setEditing(null)} />}
+    </div>
+  )
+}
+
+function Row({ t, live, running, open, server, onToggle, onRun, onEdit }: { t: Test; live?: Live; running: boolean; open: boolean; server: string; onToggle: () => void; onRun: () => void; onEdit: () => void }) {
+  const [view, setView] = useState(0)
+  const results = live ? live.trials : (t.last?.trials ?? [])
+  const result = live?.result ?? (live ? undefined : t.last)
+  const n = Math.max(t.trials ?? 3, results.length)
+  const done = results.filter(Boolean) as TrialResult[]
+  const used = done.filter((r) => r.summary.host?.usedServer || r.summary.toolCalls > 0).length
+  const passed = done.filter((r) => r.pass).length
+  const skill = t.assertions.expectSkills?.[0] ?? t.assertions.forbidSkills?.[0]
+  const loaded = skill ? done.filter((r) => r.summary.host?.skillsLoaded.includes(skill)).length : 0
+  const fails = new Map<string, number>()
+  for (const r of done) for (const c of r.checks.filter((c) => !c.pass)) fails.set(`${c.name} — ${c.detail}`, (fails.get(`${c.name} — ${c.detail}`) ?? 0) + 1)
+  return (
+    <div>
+      <button onClick={onToggle} className="flex w-full items-start gap-3 py-3.5 text-left">
+        <div className="mt-1.5 flex w-14 shrink-0 gap-0.5">
+          {Array.from({ length: n }, (_, i) => {
+            const r = results[i]
+            return <span key={i} className={cx('size-2.5 rounded-full', !r ? (running ? 'bg-line-strong pulse' : 'bg-line') : r.pass ? 'bg-good' : 'bg-bad', !live && r && 'opacity-60')} />
+          })}
+        </div>
+        <span className="min-w-0 flex-1">
+          {t.skill ? (
+            <>
+              <span className="block font-medium">“{t.prompts[0]}”</span>
+              <span className="block text-sm text-faint">{t.assertions.expectSkills?.length ? 'should load' : 'shouldn’t load'} {t.skill}</span>
+            </>
+          ) : (
+            <>
+              <span className="block font-medium">{t.name}</span>
+              <span className="block truncate text-sm text-faint">“{t.prompts.join(' → ')}”</span>
+            </>
+          )}
+          {t.missingSkills && (
+            <span className="mt-1 block text-xs text-warn">
+              This project has no skill named {t.missingSkills.join(' or ')}, so this test can’t catch a skill problem.
+            </span>
+          )}
+          {done.length > 0 && (
+            <span className="mt-1 block text-xs text-faint">
+              <span className={passed === done.length ? 'text-good' : passed ? 'text-warn' : 'text-bad'}>passed {passed}/{done.length}</span>
+              {t.assertions.usesServer !== false && <> · used {server} {used}/{done.length}</>}
+              {skill && <> · {t.assertions.expectSkills?.length ? 'loaded' : 'skipped'} {skill} {t.assertions.expectSkills?.length ? loaded : done.length - loaded}/{done.length}</>}
+              {result?.costUsd ? ` · ${fmt.usd(result.costUsd)}` : ''}
+              {!live && t.last ? ` · ${fmt.ago(t.last.at)}` : ''}
+            </span>
+          )}
+        </span>
+      </button>
+      {open && (
+        <div className="enter space-y-4 pb-6 pl-[68px]">
+          {fails.size > 0 && (
+            <ul className="space-y-1 text-sm">
+              {[...fails.entries()].sort((a, b) => b[1] - a[1]).map(([f, k]) => (
+                <li key={f} className="flex gap-2">
+                  <span className="text-bad">✕</span>
+                  <span className="text-muted">{f}</span>
+                  <span className="text-faint">{k}/{done.length}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {done.length > 0 && !fails.size && <div className="text-sm text-good">✓ Every check passed in every run.</div>}
+          {live?.events.length ? (
+            <div className="rounded-2xl border border-line p-5">
+              <div className="mb-3 flex gap-1 text-xs">
+                {live.events.map((_, k) => (
+                  <button key={k} onClick={() => setView(k)} className={cx('h-6 w-7 rounded-md', view === k ? 'bg-hover text-fg' : 'text-faint hover:text-muted')}>{k + 1}</button>
+                ))}
+              </div>
+              {groupEvents(live.events[view] ?? []).turns.map((turn, i) => (
+                <div key={i} className="space-y-3">
+                  {live.events[view]!.filter((e) => e.type === 'turn_start').length > 1 && <div className="text-sm text-faint">“{turn.prompt}”</div>}
+                  <AgentTurn turn={turn} running={running && !live.trials[view]} compact server={server} skills={(t.assertions.expectSkills ?? []).map((name) => ({ name, description: '' }))} expectSkills={t.assertions.expectSkills} />
+                </div>
+              ))}
+              {live.trials[view]?.verdict && <div className="mt-3 text-xs text-faint">Judge: {live.trials[view]!.verdict!.reason}</div>}
+            </div>
+          ) : null}
+          <div className="flex gap-2">
+            <Button size="sm" onClick={onRun} disabled={running}>{running ? <Spinner /> : 'Run'}</Button>
+            <Button size="sm" variant="ghost" onClick={onEdit}>Edit</Button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function Editor({ test, tools, skills, server, onSave, onDelete, onClose }: { test: Journey; tools: string[]; skills: SkillWithLint[]; server: string; onSave: (j: Journey) => void; onDelete?: () => void; onClose: () => void }) {
+  const [j, setJ] = useState(test)
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    window.addEventListener('keydown', k)
+    return () => window.removeEventListener('keydown', k)
+  }, [onClose])
+  const set = (a: Partial<Journey['assertions']>) => setJ({ ...j, assertions: { ...j.assertions, ...a } })
+  const chips = (all: string[], value: string[], onChange: (v: string[]) => void, tone: 'good' | 'bad' | 'accent') => (
+    <div className="mt-2 flex flex-wrap gap-1.5">
+      {all.map((t) => {
+        const on = value.includes(t)
+        return (
+          <button key={t} onClick={() => onChange(on ? value.filter((x) => x !== t) : [...value, t])} className={cx('mono rounded-full border px-2.5 py-0.5 text-xs', on ? (tone === 'good' ? 'border-good/50 bg-good-soft text-good' : tone === 'bad' ? 'border-bad/50 bg-bad-soft text-bad' : 'border-accent/50 bg-accent-soft text-accent') : 'border-line text-faint hover:text-muted')}>
+            {t}
+          </button>
+        )
+      })}
+    </div>
+  )
+  const n = j.trials ?? 3
+  return (
+    <>
+      <div className="fixed inset-0 z-30 bg-black/20" onClick={onClose} />
+      <aside className="enter fixed inset-y-0 right-0 z-40 flex w-[560px] max-w-full flex-col border-l border-line-strong bg-bg" style={{ boxShadow: 'var(--shadow)' }}>
+        <div className="flex items-center px-7 pt-6">
+          <input value={j.name} onChange={(e) => setJ({ ...j, name: e.target.value })} placeholder="Test name" className="min-w-0 flex-1 bg-transparent text-lg font-semibold outline-none placeholder:text-faint" />
+          <button onClick={onClose} className="flex size-8 items-center justify-center rounded-lg text-xl text-muted hover:bg-hover hover:text-fg">×</button>
+        </div>
+        <div className="flex-1 space-y-8 overflow-auto px-7 pt-6 pb-10">
+          <section>
+            <h3 className="text-sm font-medium">The user says</h3>
+            <p className="mt-1 text-xs text-faint">Phrase it like a real user. Don’t name your server or skill: the point is whether Claude finds them.</p>
+            {j.prompts.map((p, i) => (
+              <textarea key={i} value={p} rows={2} onChange={(e) => setJ({ ...j, prompts: j.prompts.map((x, k) => (k === i ? e.target.value : x)) })} className={cx(inputCls, 'mt-2 resize-y')} placeholder={i ? 'Then…' : 'e.g. did Grace ever pay us?'} />
+            ))}
+            <button onClick={() => setJ({ ...j, prompts: [...j.prompts, ''] })} className="mt-1.5 text-xs text-faint hover:text-fg">+ follow-up message</button>
+          </section>
+          <section>
+            <h3 className="text-sm font-medium">It passes if</h3>
+            <label className="mt-2 flex items-center gap-2.5 text-sm">
+              <input type="checkbox" checked={j.assertions.usesServer !== false} onChange={(e) => set({ usesServer: e.target.checked })} />
+              It uses {server}
+            </label>
+            <textarea value={j.assertions.judge ?? ''} onChange={(e) => set({ judge: e.target.value || undefined })} rows={2} className={cx(inputCls, 'mt-3 resize-y')} placeholder="…and this is true (graded against tool results), e.g. “A $1,200 invoice was sent to Grace”" />
+          </section>
+          {skills.length > 0 && (
+            <section>
+              <h3 className="text-sm font-medium">Must load skill</h3>
+              {chips(skills.map((s) => s.name), j.assertions.expectSkills ?? [], (v) => set({ expectSkills: v }), 'accent')}
+            </section>
+          )}
+          <section>
+            <h3 className="text-sm font-medium">Must call</h3>
+            {chips(tools, j.assertions.expectTools ?? [], (v) => set({ expectTools: v }), 'good')}
+          </section>
+          <section>
+            <h3 className="text-sm font-medium">Must never call</h3>
+            {chips(tools, j.assertions.forbidTools ?? [], (v) => set({ forbidTools: v }), 'bad')}
+          </section>
+          <section className="grid grid-cols-3 gap-4">
+            <label className="text-sm">
+              <span className="font-medium">Runs</span>
+              <input type="number" min={1} max={10} className={cx(inputCls, 'mt-2')} value={n} onChange={(e) => setJ({ ...j, trials: Math.max(1, Number(e.target.value) || 1) })} />
+            </label>
+            <label className="text-sm">
+              <span className="font-medium">Must pass</span>
+              <input type="number" min={1} max={n} className={cx(inputCls, 'mt-2')} value={j.assertions.minPasses ?? n} onChange={(e) => set({ minPasses: Math.min(n, Math.max(1, Number(e.target.value) || 1)) })} />
+            </label>
+            <label className="text-sm">
+              <span className="font-medium">Max steps</span>
+              <input type="number" className={cx(inputCls, 'mt-2')} placeholder="no limit" value={j.assertions.maxTurns ?? ''} onChange={(e) => set({ maxTurns: e.target.value ? Number(e.target.value) : undefined })} />
+            </label>
+          </section>
+          <p className="text-xs text-faint">Every run gets a fresh copy of your server, so tests never see each other’s data. All your skills are installed.</p>
+        </div>
+        <div className="flex items-center gap-2 border-t border-line px-7 py-4">
+          {onDelete && <Button variant="danger" onClick={onDelete}>Delete</Button>}
+          <Button variant="ghost" className="ml-auto" onClick={onClose}>Cancel</Button>
+          <Button variant="primary" onClick={() => onSave(j)}>Save test</Button>
+        </div>
+      </aside>
+    </>
+  )
+}
+
+/** A run started outside the UI (Claude in a terminal, or CI), followed live from .mcp-dev-studio/live/. */
+function OutsideRun({ run }: { run: LiveRun }) {
+  const done = run.tests.reduce((a, t) => a + t.trials.length, 0)
+  const total = run.tests.reduce((a, t) => a + t.total, 0)
+  const passed = run.tests.filter((t) => t.pass).length
+  return (
+    <section className="mt-8 rounded-xl border border-line px-4 py-3">
+      <div className="flex items-center gap-2 text-sm">
+        {run.done ? <span className={cx('size-2 rounded-full', passed === run.tests.length ? 'bg-good' : 'bg-bad')} /> : <Spinner />}
+        <span className="font-medium">{run.done ? `${passed}/${run.tests.length} tests passed` : `Running ${done}/${total}`}</span>
+        <span className="text-faint">
+          {run.source === 'ci' ? 'in CI' : 'from the terminal'} · {run.host} · {fmt.ago(run.startedAt)}
+        </span>
+      </div>
+      <div className="mt-2 space-y-1">
+        {run.tests.map((t) => (
+          <div key={t.slug} className="flex items-center gap-3 text-sm">
+            <span className={cx('min-w-0 flex-1 truncate', t.state === 'waiting' ? 'text-faint' : 'text-muted')}>{t.name}</span>
+            <span className="flex gap-1">
+              {Array.from({ length: t.total }, (_, i) => (
+                <span key={i} className={cx('size-2 rounded-full', t.trials[i] === undefined ? (t.state === 'running' && i === t.trials.length ? 'bg-warn pulse' : 'bg-line-strong') : t.trials[i] ? 'bg-good' : 'bg-bad')} />
+              ))}
+            </span>
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+function ShareButton({ shared, onChange }: { shared: boolean; onChange: (shared: boolean) => Promise<void> }) {
+  const [busy, setBusy] = useState(false)
+  return (
+    <Button
+      variant="ghost"
+      disabled={busy}
+      title={shared ? 'Shared in .mcp-dev-studio/tests in this repo. Results stay on each machine.' : 'Tests are only on your machine. Sharing moves them into the repo for your team.'}
+      onClick={async () => {
+        setBusy(true)
+        try {
+          await onChange(!shared)
+        } finally {
+          setBusy(false)
+        }
+      }}
+    >
+      {busy ? <Spinner /> : null}
+      {shared ? 'Make private' : 'Share with team'}
+    </Button>
+  )
+}
