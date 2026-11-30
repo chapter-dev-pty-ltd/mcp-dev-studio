@@ -40,11 +40,11 @@ The loop only finds what the tests probe, and happy-path tests usually pass. For
 
 Make the checks strict enough to catch the agent working around the flaw. A capable agent recovers from a failed call with extra lookups and still gets there, so set \`maxToolCalls\` to what a clear description would need, or have \`judge\` require no failed tool calls.
 
-Test only the agents the person asked for (\`--host claude-code\` if they said Claude Code); otherwise both.
+Test in the agent you're running in — you're Claude Code or Codex, so use that one (\`--host claude-code\` or \`--host codex\`). Don't ask which; the person can ask you to compare others.
 
 ## The loop
 
-1. **Baseline.** \`npx @chapterdev/mcp-dev-studio eval --json --host claude-code,codex --note "baseline"\` (or just the agents the person asked for)
+1. **Baseline.** \`npx @chapterdev/mcp-dev-studio eval --json --host <the agent you're in> --note "baseline"\` (add other agents only if they ask)
 2. **Read why it failed.** In the JSON, each failing test has \`failures\` (check, detail, how many runs) and \`transcripts\`. Open a transcript before guessing: \`events\` shows every tool call and what the agent said.
 3. **Change one thing** that explains the failure (see "What to change").
 4. **Rerun what failed**, saying what you changed: \`npx @chapterdev/mcp-dev-studio eval --json --failed --host <same hosts> --note "<the change, in a few words>"\`. \`sinceLastAttempt.tests\` says which tests were fixed or broke.
