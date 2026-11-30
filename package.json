@@ -1,6 +1,6 @@
 {
   "name": "@chapterdev/mcp-dev-studio",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Test your MCP server and skills in real Claude Code and Codex, watch every run live, and let Claude iterate until they pass.",
   "license": "MIT",
   "author": "Chapter Dev Pty Ltd",
