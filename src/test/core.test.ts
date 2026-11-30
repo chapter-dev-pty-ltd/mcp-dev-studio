@@ -19,6 +19,7 @@ import { aggregate } from '../analytics/aggregate.js'
 import { simulatedTraffic } from '../demo/seed.js'
 import { listenFrom } from '../server/listen.js'
 import { loopSkill, outdatedSkills } from '../agent/loop-skill.js'
+import { checkReport } from '../eval/check.js'
 import express from 'express'
 
 const demo = join(dirname(fileURLToPath(import.meta.url)), '..', 'demo', 'stdio.js')
@@ -133,6 +134,29 @@ test('skill lint catches tool names the server does not have', () => {
   const r = lintSkill('---\nname: x\ndescription: A skill for billing customers in ledgerly end to end.\n---\nUse `find_customer` then `refund_invoice`.', conn.surface)
   assert.deepEqual(r.referenced, ['find_customer'])
   assert.ok(r.issues.some((i) => i.severity === 'error' && /refund_invoice/.test(i.message) && i.line === 5))
+})
+
+test('check lists skills, their lint, and the trigger tests they lack', () => {
+  const skill = (name: string, description: string) => ({ id: `${name}/SKILL.md`, name, description, content: `---\nname: ${name}\ndescription: ${description}\n---\nUse \`find_customer\`.`, path: '', mtime: '' })
+  const t = (slug: string, assertions: Journey['assertions']): Journey => ({ slug, name: slug, prompts: ['hi'], skills: ['*'], assertions, createdAt: '' })
+  const r = checkReport({
+    surface: conn.surface!,
+    overrides: { send_invoice: { hidden: true } },
+    skills: [skill('billing', 'Billing customers in ledgerly: invoices, charges and refunds.'), skill('triage', 'Helps.')],
+    skillsDir: 'skills',
+    journeys: [t('charge', { expectSkills: ['billing'] }), t('lookup', { forbidSkills: ['billing'] })],
+    testsDir: 'tests',
+  })
+  assert.deepEqual(r.server.hidden, ['send_invoice'])
+  assert.equal(r.server.tools, conn.surface!.tools.length - 1)
+  assert.ok(!r.tools.some((i) => i.tools.includes('send_invoice')), 'hidden tools are not linted')
+  assert.ok(r.tools.some((i) => i.tools.includes('search_records')))
+  const [billing, triage] = r.skills
+  assert.deepEqual(billing!.tests, { shouldLoad: 1, shouldNotLoad: 1 })
+  assert.deepEqual(triage!.tests, { shouldLoad: 0, shouldNotLoad: 0 })
+  assert.ok(triage!.issues.some((i) => /too short/.test(i.message)))
+  assert.ok(!r.gaps.some((g) => g.includes('"billing"')))
+  assert.equal(r.gaps.filter((g) => g.includes('"triage"')).length, 2)
 })
 
 test('journey assertions', () => {
