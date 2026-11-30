@@ -413,9 +413,10 @@ test('eval notices a loop skill written by an older version', () => {
   assert.equal(outdatedSkills(dir, '0.1.0').length, 1) // a newer skill than the CLI isn't nagged about
 })
 
-test('loop skill tells the agent to ask first, not assume prod/writes/UI', () => {
+test('loop skill starts collaboratively and asks before assuming', () => {
   const text = loopSkill({ store: 's', skills: 'skills', tests: 't', server: 'todos' })
-  assert.ok(text.indexOf('## Before you start') < text.indexOf('## Write tests that can fail'), 'ask-first comes before writing tests')
-  assert.ok(text.indexOf('## Before you start') < text.indexOf('## The loop'), 'ask-first comes before the loop')
-  for (const s of ['Never point tests at a production', 'forge credentials', 'hide every tool', 'npx @chapterdev/mcp-dev-studio open']) assert.ok(text.includes(s), s)
+  const intro = text.indexOf('## Start by understanding what they want')
+  assert.ok(intro > -1, 'has the collaborative opening')
+  assert.ok(intro < text.indexOf('## Write tests that can fail') && intro < text.indexOf('## The loop'), 'opening comes first')
+  for (const s of ['What are you trying to do', 'Never point tests at a production', 'forge credentials', 'hide every tool', 'npx @chapterdev/mcp-dev-studio open']) assert.ok(text.includes(s), s)
 })
