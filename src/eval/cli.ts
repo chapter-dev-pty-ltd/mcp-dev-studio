@@ -11,7 +11,7 @@ import type { Store } from '../store.js'
 import type { SkillStore } from '../skills/skills.js'
 import { runJourney, type Journey } from './journeys.js'
 import { detectHosts } from '../hosts/index.js'
-import { attemptResult, changesBetween, movement, snapshotOf, type Attempt } from './attempts.js'
+import { attemptResult, changesBetween, movement, runDigest, snapshotOf, type Attempt } from './attempts.js'
 import type { HostId, LiveRun } from '../types.js'
 
 const tty = process.stdout.isTTY && !process.env.NO_COLOR
@@ -76,7 +76,7 @@ export async function runEvalCli(opts: EvalOptions) {
       if (!opts.failed) return 2
       continue
     }
-    const { attempt, code } = await runOne(opts, host, journeys, previous)
+    const { attempt, results, code } = await runOne(opts, host, journeys, previous)
     if (code) failedAny = true
     if (opts.json) {
       const changes = changesBetween(previous?.snapshot, attempt.snapshot)
@@ -85,7 +85,11 @@ export async function runEvalCli(opts: EvalOptions) {
         sinceLastAttempt: previous
           ? { attempt: previous.id, note: previous.note, changed: { skills: changes.skills.map((s) => s.id), tools: changes.tools.map((t) => t.name) }, tests: movement(previous, attempt) }
           : null,
-        tests: attempt.results.map((r) => ({ slug: r.slug, name: r.name, pass: r.pass, rates: r.rates, failures: r.failures, error: r.error, transcripts: r.runIds.map((id) => `${opts.store.root}/runs/${id}.json`) })),
+        tests: attempt.results.map((r, i) => {
+          // Up to two failed runs, summarised, so the reason is visible without opening a transcript.
+          const failedRuns = (results[i]?.trials ?? []).filter((t) => !t.pass).slice(0, 2).map((t) => ({ transcript: `${opts.store.root}/runs/${t.runId}.json`, ...runDigest(t) }))
+          return { slug: r.slug, name: r.name, pass: r.pass, rates: r.rates, failures: r.failures, error: r.error, ...(failedRuns.length ? { failedRuns } : {}), transcripts: r.runIds.map((id) => `${opts.store.root}/runs/${id}.json`) }
+        }),
       })
     }
   }
@@ -168,7 +172,7 @@ async function runOne(opts: EvalOptions, host: { id: HostId; label: string }, jo
   publish()
 
   if (!opts.json) printTable(attempt, previous, prevTokens, server)
-  return { attempt, code: results.every((r) => r.pass) ? 0 : 1 }
+  return { attempt, results, code: results.every((r) => r.pass) ? 0 : 1 }
 }
 
 function printTable(attempt: Attempt, previous: Attempt | undefined, prevTokens: Map<string, Attempt['results'][number]>, server: string) {

@@ -3,7 +3,8 @@
 // attempts says what changed and whether it helped, without anyone keeping notes.
 
 import type { HostId, Introspection, Overrides } from '../types.js'
-import type { CheckResult, JourneyResult } from './journeys.js'
+import type { CheckResult, JourneyResult, TrialResult } from './journeys.js'
+import type { RunEvent } from '../agent/runner.js'
 
 export interface Snapshot {
   /** Skill id → SKILL.md text. */
@@ -89,4 +90,31 @@ export function movement(prev: Attempt | undefined, cur: Attempt) {
       change: !p ? 'new' : p.pass === r.pass ? (rate(r) > rate(p) ? 'better' : rate(r) < rate(p) ? 'worse' : 'same') : r.pass ? 'fixed' : 'broke',
     }
   })
+}
+
+/**
+ * A failed run in a few lines: what the agent called (with arguments and errors), what it
+ * said, and which checks it missed. Enough to see why it failed without opening the transcript.
+ */
+export function runDigest(t: Pick<TrialResult, 'checks' | 'verdict' | 'error' | 'events'>) {
+  const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
+  const ends = new Map<string, Extract<RunEvent, { type: 'tool_end' }>>()
+  for (const e of t.events ?? []) if (e.type === 'tool_end') ends.set(e.callId, e)
+  const calls: string[] = []
+  let said = ''
+  for (const e of t.events ?? []) {
+    if (e.type === 'model_end' && e.text.trim()) said = e.text.trim()
+    if (e.type !== 'tool_start' || e.name === 'ToolSearch') continue
+    const end = ends.get(e.callId)
+    // Your server's tools in full; the agent's own (Skill, Bash…) by name and argument.
+    const args = cut(JSON.stringify(e.args), e.kind === 'server' ? 200 : 80)
+    const result = !end ? '(no result)' : end.denied ? 'blocked' : end.isError ? `ERROR ${cut(end.text.trim(), 200)}` : e.kind === 'server' ? cut(end.text.trim(), 120) : ''
+    calls.push(`${e.name} ${args}${result ? ` → ${result}` : ''}`)
+  }
+  return {
+    failed: t.checks.filter((c) => !c.pass).map((c) => `${c.name}: ${c.detail}`),
+    calls,
+    said: cut(said, 300),
+    ...(t.error ? { error: t.error } : {}),
+  }
 }

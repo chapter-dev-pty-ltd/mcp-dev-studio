@@ -45,7 +45,7 @@ Test in the agent you're running in — you're Claude Code or Codex, so use that
 ## The loop
 
 1. **Baseline.** \`npx @chapterdev/mcp-dev-studio eval --json --host <the agent you're in> --note "baseline"\` (add other agents only if they ask)
-2. **Read why it failed.** In the JSON, each failing test has \`failures\` (check, detail, how many runs) and \`transcripts\`. Open a transcript before guessing: \`events\` shows every tool call and what the agent said.
+2. **Read why it failed.** In the JSON, each failing test has \`failures\` (check, detail, how many runs) and \`failedRuns\`: for up to two failed runs, every tool call with its arguments and result or error, and what the agent said. Read those before guessing. If they're not enough, the full run is in \`transcripts\` (\`events\`).
 3. **Change one thing** that explains the failure (see "What to change").
 4. **Rerun what failed**, saying what you changed: \`npx @chapterdev/mcp-dev-studio eval --json --failed --host <same hosts> --note "<the change, in a few words>"\`. \`sinceLastAttempt.tests\` says which tests were fixed or broke.
 5. **Check for regressions** with a full run once the failures pass. A change that fixes one test and breaks another isn't done.
