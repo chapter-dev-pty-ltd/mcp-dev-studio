@@ -20,6 +20,7 @@ import { simulatedTraffic } from '../demo/seed.js'
 import { listenFrom } from '../server/listen.js'
 import { loopSkill, outdatedSkills } from '../agent/loop-skill.js'
 import { checkReport } from '../eval/check.js'
+import { runDigest } from '../eval/attempts.js'
 import express from 'express'
 
 const demo = join(dirname(fileURLToPath(import.meta.url)), '..', 'demo', 'stdio.js')
@@ -157,6 +158,23 @@ test('check lists skills, their lint, and the trigger tests they lack', () => {
   assert.ok(triage!.issues.some((i) => /too short/.test(i.message)))
   assert.ok(!r.gaps.some((g) => g.includes('"billing"')))
   assert.equal(r.gaps.filter((g) => g.includes('"triage"')).length, 2)
+})
+
+test('a failed run digests to its calls, errors and final words', () => {
+  const start = (callId: string, name: string, args: Record<string, unknown>, kind: 'server' | 'builtin' = 'server'): RunEvent => ({ type: 'tool_start', step: 1, callId, name, args, kind })
+  const end = (callId: string, name: string, text: string, isError = false, kind: 'server' | 'builtin' = 'server'): RunEvent => ({ type: 'tool_end', step: 1, callId, name, durationMs: 5, isError, text, resultTokens: 10, flags: [], kind })
+  const d = runDigest({
+    checks: [{ name: 'calls update', pass: true, detail: 'called' }, { name: '≤ 3 tool calls', pass: false, detail: '5 calls' }],
+    events: [
+      start('0', 'ToolSearch', { query: 'tasks' }, 'builtin'), end('0', 'ToolSearch', '...', false, 'builtin'),
+      start('1', 'update', { id: 't_103', owner: 'Tom' }), end('1', 'update', 'unknown owner Tom', true),
+      start('2', 'people', {}), end('2', 'people', '[{"id":"u_42","name":"Tom Okafor"}]'),
+      { type: 'model_end', step: 2, latencyMs: 1, usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 }, text: 'Moved it to Tom.', calls: [], stopReason: 'end_turn', model: 'm', raw: null },
+    ],
+  })
+  assert.deepEqual(d.failed, ['≤ 3 tool calls: 5 calls'])
+  assert.deepEqual(d.calls, ['update {"id":"t_103","owner":"Tom"} → ERROR unknown owner Tom', 'people {} → [{"id":"u_42","name":"Tom Okafor"}]'])
+  assert.equal(d.said, 'Moved it to Tom.')
 })
 
 test('journey assertions', () => {
