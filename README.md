@@ -11,7 +11,7 @@ MCP Dev Studio lets you:
 3. **Compare models:** one prompt, several agents and models, answers side by side.
 4. **Auto-fix with your agent:** it writes tests aimed at your weak spots, then fixes your tool descriptions and skills until they pass.
 
-![The Playground: one request answered side by side by Claude Code on Opus 5.5, Claude Code on Haiku 5.5 and Codex on GPT-6.1 Terra. Each card shows that the agent used the server and loaded the billing skill, every tool call with its timing, and the invoice preview the server rendered](docs/playground.png)
+![A ten-second tour of the studio on the built-in demo server. Overview lists its tools with what each costs in tokens and how many issues it has. Playground shows one request answered side by side by Claude Code on Sonnet 5.5 and by Codex; both used the server and loaded the billing skill, and Claude Code's card shows the invoice preview the server rendered. Skills shows the billing skill in the editor, with tool names linked and an unknown one flagged. Tests shows pass rates for each test](docs/demo.gif)
 
 ## Quickstart
 
