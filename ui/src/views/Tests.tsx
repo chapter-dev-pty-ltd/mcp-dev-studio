@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useApp } from '../lib/state'
 import { api, fmt, stream, type Journey, type JourneyResult, type LiveRun, type RunEvent, type SkillWithLint, type TrialResult } from '../lib/api'
-import { Button, Spinner, cx, inputCls } from '../components/ui'
+import { Button, Code, Modal, Spinner, cx, inputCls } from '../components/ui'
 import { AgentTurn, groupEvents } from './Trace'
 import { History } from './History'
 
@@ -103,12 +103,13 @@ export function Tests() {
           <h1 className="text-[28px] font-semibold tracking-tight">Tests</h1>
           <div className="ml-auto flex gap-2">
             {state?.tests.canShare && (
-              <ShareButton
+              <Share
                 shared={state.tests.shared}
+                count={tests.length}
                 onChange={async (shared) => {
                   await api.post('/api/tests/share', { shared })
                   await refresh()
-                  toast(shared ? 'Tests moved into the repo. Commit .mcp-dev-studio/tests to share them.' : 'Tests are private again')
+                  toast(shared ? 'Tests moved into the repo. Commit them to share.' : 'Tests moved back to your machine')
                 }}
               />
             )}
@@ -366,24 +367,128 @@ function OutsideRun({ run }: { run: LiveRun }) {
   )
 }
 
-function ShareButton({ shared, onChange }: { shared: boolean; onChange: (shared: boolean) => Promise<void> }) {
+interface ShareInfo {
+  shared: boolean
+  dir: string
+  files: string[]
+  inRepo: boolean
+  ignored: boolean
+  uncommitted: boolean
+}
+
+/**
+ * Sharing puts files in the user's repo, so it's a deliberate step: a dialog that says
+ * exactly what moves, what stays private, and what to commit. Undoing it is just as explicit.
+ */
+function Share({ shared, count, onChange }: { shared: boolean; count: number; onChange: (shared: boolean) => Promise<void> }) {
+  const [open, setOpen] = useState(false)
+  const [info, setInfo] = useState<ShareInfo>()
   const [busy, setBusy] = useState(false)
+  const [unshare, setUnshare] = useState(false)
+  const load = () => void api.get<ShareInfo>('/api/tests/share').then(setInfo)
+  useEffect(load, [shared])
+  // Committing happens in the terminal, which changes no file the studio watches: re-check on return.
+  useEffect(() => {
+    window.addEventListener('focus', load)
+    return () => window.removeEventListener('focus', load)
+  }, [])
+  const close = () => {
+    setOpen(false)
+    setUnshare(false)
+  }
+  const act = async (on: boolean) => {
+    setBusy(true)
+    try {
+      await onChange(on)
+      close()
+    } finally {
+      setBusy(false)
+    }
+  }
+  const dir = info?.dir ?? '.mcp-dev-studio/tests'
+  const commit = `git add ${dir.split('/')[0]} && git commit -m "Add MCP Dev Studio tests"`
+  const tests = `${count} test${count === 1 ? '' : 's'}`
+
   return (
-    <Button
-      variant="ghost"
-      disabled={busy}
-      title={shared ? 'Shared in .mcp-dev-studio/tests in this repo. Results stay on each machine.' : 'Tests are only on your machine. Sharing moves them into the repo for your team.'}
-      onClick={async () => {
-        setBusy(true)
-        try {
-          await onChange(!shared)
-        } finally {
-          setBusy(false)
-        }
-      }}
-    >
-      {busy ? <Spinner /> : null}
-      {shared ? 'Make private' : 'Share with team'}
-    </Button>
+    <>
+      {shared ? (
+        <button onClick={() => (load(), setOpen(true))} className="flex items-center gap-2 rounded-md px-3 text-sm text-muted hover:bg-hover hover:text-fg">
+          <span className={cx('size-2 rounded-full', info?.uncommitted ? 'bg-warn' : 'bg-good')} />
+          {info?.uncommitted ? 'Shared, not committed' : 'Shared in repo'}
+        </button>
+      ) : (
+        <Button variant="ghost" onClick={() => (load(), setOpen(true))}>
+          Share with team…
+        </Button>
+      )}
+      <Modal open={open} onClose={close} title={shared ? 'Tests are shared in this repo' : 'Share tests with your team'} width="max-w-xl">
+        <div className="space-y-4 p-5 text-sm">
+          {!shared ? (
+            <>
+              <p className="text-muted">
+                Your {tests} are only on your machine. Sharing moves them into this repo, so anyone who clones it can run them.
+              </p>
+              <div>
+                <div className="mb-1.5 font-medium">Goes into the repo</div>
+                <Code className="max-h-40">{[`${dir}/`, ...(info?.files ?? []).map((f) => `  ${f}`), `${dir.split('/')[0]}/README.md`].join('\n')}</Code>
+              </div>
+              <div>
+                <div className="mb-1.5 font-medium">Stays on your machine</div>
+                <p className="text-muted">Results, transcripts, history, settings and server credentials. Each teammate keeps their own.</p>
+              </div>
+              {info && !info.inRepo && <p className="text-warn">This folder isn’t a git repo, so there’s nothing to share the tests through.</p>}
+              {info?.ignored && <p className="text-warn">Your .gitignore ignores {dir}, so git won’t pick these files up. Remove that rule first.</p>}
+              <p className="text-muted">Nothing is committed for you. Commit when you’re ready:</p>
+              <Code>{commit}</Code>
+              <div className="flex justify-end gap-2 pt-1">
+                <Button variant="ghost" onClick={close}>
+                  Cancel
+                </Button>
+                <Button variant="primary" disabled={busy || !info?.inRepo || !count} onClick={() => void act(true)}>
+                  {busy ? <Spinner /> : null} Move {tests} into the repo
+                </Button>
+              </div>
+            </>
+          ) : !unshare ? (
+            <>
+              <p className="text-muted">
+                Your {tests} live in <span className="mono text-fg">{dir}</span>. Anyone who clones the repo gets them; results stay on each machine.
+              </p>
+              {info?.uncommitted ? (
+                <>
+                  <p className="text-warn">Not committed yet, so your team doesn’t have them.</p>
+                  <Code>{commit}</Code>
+                </>
+              ) : (
+                <p className="text-good">Committed.</p>
+              )}
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <Button variant="ghost" onClick={() => setUnshare(true)}>
+                  Move back to my machine…
+                </Button>
+                <Button variant="primary" onClick={close}>
+                  Done
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="text-muted">
+                This moves your {tests} out of <span className="mono text-fg">{dir}</span> and back to your machine only.
+              </p>
+              <p className="text-warn">Once you commit that, teammates lose these tests.</p>
+              <div className="flex justify-end gap-2 pt-1">
+                <Button variant="ghost" onClick={() => setUnshare(false)}>
+                  Back
+                </Button>
+                <Button variant="primary" disabled={busy} onClick={() => void act(false)}>
+                  {busy ? <Spinner /> : null} Move back to my machine
+                </Button>
+              </div>
+            </>
+          )}
+        </div>
+      </Modal>
+    </>
   )
 }

@@ -1,8 +1,9 @@
 // The studio's local HTTP API (+ the built UI). Bound to 127.0.0.1 only.
 
 import express, { type Request, type Response } from 'express'
-import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { existsSync, readdirSync } from 'node:fs'
+import { join, relative } from 'node:path'
 import type { Workspace } from '../workspace.js'
 import { autoPick, discover, type Candidate } from '../discover.js'
 import { watchStore } from '../store-watch.js'
@@ -462,6 +463,33 @@ export function createApp({ workspace: ws, uiDir, version, ingestUrl, sessionFac
     res.end()
   }))
   // Tests are private by default; sharing moves them into the repo so teammates get them.
+  // What sharing would do, for the confirm dialog: which files, and what git will make of them.
+  app.get('/api/tests/share', (_req, res) => {
+    const git = (...args: string[]) => {
+      try {
+        return { ok: true, out: execFileSync('git', args, { cwd: ws.project, stdio: ['ignore', 'pipe', 'ignore'] }).toString() }
+      } catch {
+        return { ok: false, out: '' }
+      }
+    }
+    const dir = ws.sharedTestsDir
+    const inRepo = git('rev-parse', '--is-inside-work-tree').ok
+    let files: string[] = []
+    try {
+      files = readdirSync(store.testsDir).filter((f) => f.endsWith('.json')).sort()
+    } catch {
+      /* no tests yet */
+    }
+    res.json({
+      shared: store.testsShared,
+      dir: relative(ws.project, dir),
+      files,
+      inRepo,
+      // check-ignore exits 0 when the path is ignored.
+      ignored: inRepo && git('check-ignore', '-q', join(dir, 'x.json')).ok,
+      uncommitted: inRepo && store.testsShared && git('status', '--porcelain', '--', dir).out.trim().length > 0,
+    })
+  })
   app.post('/api/tests/share', (req, res) => {
     if (ws.demo) return void res.status(400).json({ error: 'The demo has no repo to share tests in' })
     ws.shareTests(!!(req.body as { shared?: boolean }).shared)
