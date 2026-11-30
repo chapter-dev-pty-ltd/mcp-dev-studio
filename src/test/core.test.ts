@@ -433,11 +433,10 @@ test('looping means stuck, not busy', () => {
   assert.ok(!tries[1]!.includes('loop') && tries[2]!.includes('loop'))
 })
 
-test('loop skill asks for tests aimed at weak spots, not just the happy path', () => {
+test('loop skill describes how to write tests that can fail', () => {
   const text = loopSkill({ store: '.mcp-dev-studio', skills: 'skills', tests: '.mcp-dev-studio/journeys', server: 'todos' })
   assert.match(text, /^---\nname: mcp-dev-studio\ndescription: .+\n---\n/)
-  assert.ok(text.indexOf('## Write tests that can fail') < text.indexOf('## The loop'), 'weak-spot tests come before the baseline')
-  for (const s of ['parameter descriptions', 'Overlapping tools', 'expectSkills', 'forbidSkills', 'passes on its first run']) assert.ok(text.includes(s), s)
+  for (const s of ['Ask the way a person would', 'overlapping tools', 'expectSkills', 'forbidSkills', 'passes on its first run']) assert.ok(text.includes(s), s)
   assert.ok(text.includes('against todos') && text.includes('`skills/`'))
 })
 
@@ -455,12 +454,15 @@ test('eval notices a loop skill written by an older version', () => {
   assert.equal(outdatedSkills(dir, '0.1.0').length, 1) // a newer skill than the CLI isn't nagged about
 })
 
-test('loop skill starts collaboratively and asks before assuming', () => {
+test('loop skill follows the person instead of prescribing a process', () => {
   const text = loopSkill({ store: 's', skills: 'skills', tests: 't', server: 'todos' })
-  const intro = text.indexOf('## Start by understanding what they want')
-  assert.ok(intro > -1, 'has the collaborative opening')
-  assert.ok(intro < text.indexOf('## Write tests that can fail') && intro < text.indexOf('## The loop'), 'opening comes first')
-  for (const s of ['What are you trying to do', 'Never point tests at a production', 'forge credentials', 'hide every tool', 'npx @chapterdev/mcp-dev-studio open']) assert.ok(text.includes(s), s)
+  const lead = text.indexOf('## Follow their lead')
+  assert.ok(lead > -1 && lead < text.indexOf('## What you can do'), 'their request comes first')
+  // Firm lines stay.
+  for (const s of ['Never test against a production server', 'forge credentials', 'tell them which ones']) assert.ok(text.includes(s), s)
+  // No mandatory interview, blanket defaults or fixed loop.
+  for (const s of ['wait for the answers', 'hide every tool', '## The loop', 'about five attempts']) assert.ok(!text.includes(s), s)
+  for (const s of ['check --json', 'eval --json', 'npx @chapterdev/mcp-dev-studio <command>', '`open`']) assert.ok(text.includes(s), s)
 })
 
 test('loop skill uses the agent it runs in, not a which-agent question', () => {
