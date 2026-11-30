@@ -31,7 +31,7 @@ Keep it a conversation: say what you find, and check in before big or broad chan
 
 ## Write tests that can fail
 
-The loop only finds what the tests probe, and happy-path tests usually pass. For the tools and skills behind what they asked about, read the descriptions and parameters and list the weak spots you see, then write at least one test aimed at each. Note weak spots outside that scope, but raise them rather than fixing everything unasked.
+The loop only finds what the tests probe, and happy-path tests usually pass. Start with \`npx @chapterdev/mcp-dev-studio check --json\`: it runs no agents and costs nothing, and lists the server's tools, the project's skills, what looks weak in each, and which skills no test covers. It's the same list the studio's UI shows the person. Then, for the tools and skills behind what they asked about, read the descriptions and parameters for what it can't see, list the weak spots, and write at least one test aimed at each. Note weak spots outside that scope, but raise them rather than fixing everything unasked.
 
 - **Vague or missing parameter descriptions**: ask the way a person would, not the way the schema wants. If a parameter takes an id but doesn't say so, ask to act on the item by its name.
 - **Bare tool descriptions**: a prompt that needs what the description leaves out, like allowed values or formats.

@@ -4,6 +4,7 @@
 //   studio demo                            built-in messy SaaS server
 //   studio "node ./server.js"              spawn a local stdio server
 //   studio http://localhost:3001/mcp       Streamable HTTP (falls back to SSE)
+//   studio check [target]                  static findings + untested skills, no agent runs
 //   studio eval [target] [--journey x]     run saved journeys headlessly
 //   studio proxy --stdio "node server.js"  record real client usage
 
@@ -20,6 +21,8 @@ import { splitCommand } from './mcp/connection.js'
 import { createApp } from './server/app.js'
 import { listenFrom } from './server/listen.js'
 import { runEvalCli } from './eval/cli.js'
+import { checkReport, printCheck } from './eval/check.js'
+import type { Journey } from './eval/journeys.js'
 import { fileSink, httpSink, recordingPipe } from './analytics/recorder.js'
 import { DEMO_ENTRY, Workspace, type OpenChoice } from './workspace.js'
 import { autoPick, discover } from './discover.js'
@@ -39,6 +42,7 @@ Usage (run with npx @chapterdev/mcp-dev-studio …)
   mcp-dev-studio http://localhost:3001/mcp     An HTTP server (Streamable HTTP, falls back to SSE)
   mcp-dev-studio demo                          Built-in messy SaaS MCP server
   mcp-dev-studio open                          Open the studio for this folder (start it if needed)
+  mcp-dev-studio check                         What's weak in your tools and skills, and what no test covers (no agent runs)
   mcp-dev-studio eval [--journey <name>]       Run saved tests in real agents, print pass rates
   mcp-dev-studio setup                         Teach Claude Code / Codex here to iterate with the studio
   mcp-dev-studio proxy --stdio "<cmd>" | --url Transparent MCP proxy that records usage
@@ -53,7 +57,7 @@ Options
   --watch <path>        Restart the server when this path changes (repeatable)
   --port <n>            UI port (default 4300)
   --no-open             Don't open the browser
-  --json                (eval) machine-readable output
+  --json                (eval, check) machine-readable output
   --ingest <url>        (proxy) send events to a running studio instead of disk
   --samples             (proxy) keep response text locally, so test forms pre-fill real values
   --trials <n>          (eval) runs per test (default from settings, 3)
@@ -65,7 +69,7 @@ Keys: ANTHROPIC_API_KEY / OPENAI_API_KEY, or Settings in the UI.`
 
 async function main() {
   const argv = process.argv.slice(2)
-  const COMMANDS = ['serve', 'eval', 'proxy', 'demo-server', 'skill', 'setup', 'open']
+  const COMMANDS = ['serve', 'eval', 'check', 'proxy', 'demo-server', 'skill', 'setup', 'open']
   const command = argv[0] && COMMANDS.includes(argv[0]) ? argv.shift()! : 'serve'
   const { values, positionals } = parseArgs({
     args: argv,
@@ -106,7 +110,7 @@ async function main() {
     await import('./demo/stdio.js')
     return
   }
-  if (!['serve', 'eval', 'proxy', 'skill', 'setup', 'open'].includes(command)) {
+  if (!['serve', 'eval', 'check', 'proxy', 'skill', 'setup', 'open'].includes(command)) {
     console.error(`Unknown command "${command}".\n\n${HELP}`)
     process.exit(2)
   }
@@ -218,7 +222,7 @@ async function main() {
     return
   }
 
-  if (command === 'eval') {
+  if (command === 'eval' || command === 'check') {
     const { choice } = await choose()
     if (!choice) {
       console.error('No server to test. Pass --stdio "<cmd>" or --url <url>, or run `npx @chapterdev/mcp-dev-studio` once and pick one.')
@@ -230,6 +234,13 @@ async function main() {
       console.error(`Could not connect to ${ws.conn.state.label}: ${(e as Error).message}\n${ws.conn.state.stderr.slice(-10).join('\n')}`)
       await ws.close()
       process.exit(2)
+    }
+    if (command === 'check') {
+      const report = checkReport({ surface: ws.conn.surface!, overrides: ws.store.overrides(), skills: ws.skills.list(), skillsDir: ws.skills.dir, journeys: ws.store.journeys<Journey>(), testsDir: ws.store.testsDir })
+      if (values.json) console.log(JSON.stringify(report, null, 2))
+      else printCheck(report, (p) => (relative(project, p).startsWith('..') ? p.replace(homedir(), '~') : relative(project, p) || '.'))
+      await ws.close()
+      process.exit(0)
     }
     // Agents read this too, so an upgrade's better instructions reach them.
     const stale = outdatedSkills(project, pkg.version)
