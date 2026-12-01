@@ -43,7 +43,10 @@ export function watchStore(storeRoot: string, skillsDir: string, onChange: (area
   const watchers: FSWatcher[] = []
   const add = (dir: string, map: (file: string) => StoreArea | undefined) => {
     try {
-      watchers.push(watch(dir, { recursive: true }, (_e, file) => file && note(map(String(file)))))
+      const w = watch(dir, { recursive: true }, (_e, file) => file && note(map(String(file))))
+      // Out of watch handles (some sandboxes): stop following this folder rather than crash.
+      w.on('error', () => w.close())
+      watchers.push(w)
     } catch {
       /* folder missing or unwatchable: the UI still works, it just won't auto-refresh */
     }

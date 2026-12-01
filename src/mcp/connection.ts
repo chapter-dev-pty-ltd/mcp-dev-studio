@@ -8,8 +8,8 @@
 
 import { EventEmitter } from 'node:events'
 import { createHash } from 'node:crypto'
-import { existsSync, statSync, watch, type FSWatcher } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { existsSync, readdirSync, statSync, watch, type FSWatcher } from 'node:fs'
+import { dirname, join, resolve, sep } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -66,6 +66,43 @@ export function watchPathsFor(target: Target): string[] {
     .map((a) => resolve(cwd, a))
     .filter((p) => existsSync(p) && (statSync(p).isDirectory() || /\.(m?[jt]sx?|cjs|mts|py|go|rb)$/.test(p)))
     .map((p) => (statSync(p).isDirectory() ? p : dirname(p)))
+}
+
+/** Folders that hold dependencies or build state, not a server's source. Watching them only uses up file handles. */
+const NOT_SOURCE = new Set(['node_modules', '__pycache__', 'venv', 'coverage', 'target'])
+
+/**
+ * Watch a server's files for changes without descending into dependencies: the folder itself,
+ * plus each source subfolder recursively. Some environments (Codex's macOS sandbox) give each
+ * watched file its own handle, so watching node_modules runs out of them. A watcher error
+ * stops watching (onError) instead of crashing the process.
+ */
+export function watchSource(path: string, onChange: (file: string) => void, onError: (e: Error) => void): FSWatcher[] {
+  const watchers: FSWatcher[] = []
+  let failed = false
+  const add = (target: string, recursive: boolean, prefix: string) => {
+    try {
+      const w = watch(target, { recursive }, (_e, file) => file && onChange(prefix + String(file)))
+      w.on('error', (e) => {
+        if (failed) return
+        failed = true
+        watchers.forEach((x) => x.close())
+        onError(e)
+      })
+      watchers.push(w)
+    } catch {
+      /* unwatchable: skip it */
+    }
+  }
+  let dirs: string[] = []
+  try {
+    if (statSync(path).isDirectory()) dirs = readdirSync(path, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('.') && !NOT_SOURCE.has(d.name)).map((d) => d.name)
+  } catch {
+    return watchers
+  }
+  add(path, false, '')
+  for (const d of dirs) add(join(path, d), true, d + sep)
+  return watchers
 }
 
 export function describeTarget(t: Target) {
@@ -211,20 +248,17 @@ export class McpConnection extends EventEmitter {
     const paths = this.opts.watch ?? watchPathsFor(this.target)
     let timer: NodeJS.Timeout | undefined
     for (const p of [...new Set(paths)]) {
-      try {
-        const w = watch(p, { recursive: true }, (_e, file) => {
-          if (file && /node_modules|\.git\/|\.mcp-dev-studio/.test(String(file))) return
-          clearTimeout(timer)
-          timer = setTimeout(() => {
-            this.log(`change detected in ${file ?? p}; restarting server`)
-            this.emit('hot-reload', String(file ?? p))
-            void this.reconnect().catch(() => {})
-          }, 350)
-        })
-        this.watchers.push(w)
-      } catch {
-        /* unwatchable path: ignore */
+      const onChange = (file: string) => {
+        if (/node_modules|\.git\/|\.mcp-dev-studio/.test(file)) return
+        clearTimeout(timer)
+        timer = setTimeout(() => {
+          this.log(`change detected in ${file}; restarting server`)
+          this.emit('hot-reload', file)
+          void this.reconnect().catch(() => {})
+        }, 350)
       }
+      const onError = (e: Error) => this.log(`stopped watching ${p} for changes (${(e as NodeJS.ErrnoException).code ?? e.message}); restart the server yourself after editing it`)
+      this.watchers.push(...watchSource(p, onChange, onError))
     }
     if (this.target.kind === 'http' && this.opts.poll !== false) this.poll = setInterval(() => void this.refresh('poll'), 4000)
   }

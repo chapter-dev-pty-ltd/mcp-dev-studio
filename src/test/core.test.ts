@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { McpConnection } from '../mcp/connection.js'
+import { McpConnection, watchSource } from '../mcp/connection.js'
 import { AgentSession, FlagTracker, type RunEvent } from '../agent/runner.js'
 import type { ModelReply, Provider, Turn } from '../agent/providers.js'
 import { buildProductMap } from '../analysis/surface.js'
@@ -178,6 +178,20 @@ test('a failed run digests to its calls, errors and final words', () => {
   assert.deepEqual(d.failed, ['≤ 3 tool calls: 5 calls'])
   assert.deepEqual(d.calls, ['update {"id":"t_103","owner":"Tom"} → ERROR unknown owner Tom', 'people {} → [{"id":"u_42","name":"Tom Okafor"}]'])
   assert.equal(d.said, 'Moved it to Tom.')
+})
+
+test('watching a server skips dependencies, and a watcher error stops watching instead of crashing', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'watch-'))
+  for (const d of ['src/lib', 'node_modules/zod/lib', '.git/objects', 'venv/lib']) mkdirSync(join(dir, d), { recursive: true })
+  writeFileSync(join(dir, 'index.js'), '')
+  const errors: string[] = []
+  const ws = watchSource(dir, () => {}, (e) => errors.push(e.message))
+  assert.equal(ws.length, 2, 'the folder itself and src/, not node_modules, .git or venv')
+  // What Codex's sandbox does once handles run out: an async 'error' event, which used to crash eval.
+  assert.doesNotThrow(() => ws[1]!.emit('error', new Error('EMFILE: too many open files, watch')))
+  assert.doesNotThrow(() => ws[0]!.emit('error', new Error('again')))
+  assert.deepEqual(errors, ['EMFILE: too many open files, watch'], 'reported once')
+  ws.forEach((w) => w.close())
 })
 
 test('journey assertions', () => {
