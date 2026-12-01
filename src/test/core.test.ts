@@ -462,7 +462,7 @@ test('loop skill follows the person instead of prescribing a process', () => {
   const lead = text.indexOf('## Follow their lead')
   assert.ok(lead > -1 && lead < text.indexOf('## What you can do'), 'their request comes first')
   // Firm lines stay.
-  for (const s of ['Never test against a production server', 'forge credentials', 'tell them which ones']) assert.ok(text.includes(s), s)
+  for (const s of ['Never test against a production server', 'forge credentials', 'tell them which ones and wait for their OK']) assert.ok(text.includes(s), s)
   // No mandatory interview, blanket defaults or fixed loop.
   for (const s of ['wait for the answers', 'hide every tool', '## The loop', 'about five attempts']) assert.ok(!text.includes(s), s)
   for (const s of ['check --json', 'eval --json', 'npx @chapterdev/mcp-dev-studio <command>', '`open`']) assert.ok(text.includes(s), s)

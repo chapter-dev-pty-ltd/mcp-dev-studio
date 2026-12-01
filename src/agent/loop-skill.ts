@@ -24,7 +24,7 @@ People use this in different ways: a quick look at one tool, one test for a bug 
 
 Two firm lines, whatever the request:
 - Never test against a production server, and never read, reuse or forge credentials to reach one (secrets from the environment, keychains, cloud projects). If production is the only server you can reach, ask them to start a local one.
-- Tests call the real server. Before running tests that will call tools which change data (create, send, delete, spend), tell them which ones, unless they've already said that's fine. Hidden tools: \`{ "tool_name": { "hidden": true } }\` in \`${p.store}/overrides.json\`.
+- Tests call the real server. Before running tests that will call tools which change data (create, send, delete, spend), tell them which ones and wait for their OK, unless they've already said that's fine. To leave a tool out, hide it: \`{ "tool_name": { "hidden": true } }\` in \`${p.store}/overrides.json\`.
 
 ## What you can do
 
