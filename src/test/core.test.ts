@@ -494,6 +494,7 @@ test('loop skill follows the person instead of prescribing a process', () => {
   // No mandatory interview, blanket defaults or fixed loop.
   for (const s of ['wait for the answers', 'hide every tool', '## The loop', 'about five attempts']) assert.ok(!text.includes(s), s)
   for (const s of ['check --json', 'eval --json', 'npx @chapterdev/mcp-dev-studio <command>', '`open`']) assert.ok(text.includes(s), s)
+  assert.ok(text.includes("what the server does") && text.includes('reports success when nothing changed'), 'server behaviour is something it can change')
 })
 
 test('loop skill uses the agent it runs in, not a which-agent question', () => {
