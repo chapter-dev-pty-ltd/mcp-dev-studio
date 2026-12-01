@@ -9,7 +9,7 @@ MCP Dev Studio lets you:
 1. **Test your MCP locally:** see if agents call the right tool and load the right skill.
 2. **Run evals:** repeat every test in Claude Code and Codex and get a pass rate.
 3. **Compare models:** one prompt, several agents and models, answers side by side.
-4. **Auto-fix with your agent:** it writes tests aimed at your weak spots, then fixes your tool descriptions and skills until they pass.
+4. **Auto-fix with your agent:** it writes tests aimed at your weak spots, then fixes your tool descriptions, skills and server until they pass.
 
 ![A ten-second tour of the studio on the built-in demo server. Overview lists its tools with what each costs in tokens and how many issues it has. Playground shows one request answered side by side by Claude Code on Sonnet 5.5 and by Codex; both used the server and loaded the billing skill, and Claude Code's card shows the invoice preview the server rendered. Skills shows the billing skill in the editor, with tool names linked and an unknown one flagged. Tests shows pass rates for each test](docs/demo.gif)
 
