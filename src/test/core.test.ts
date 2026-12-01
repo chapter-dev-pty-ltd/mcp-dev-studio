@@ -194,6 +194,20 @@ test('watching a server skips dependencies, and a watcher error stops watching i
   ws.forEach((w) => w.close())
 })
 
+test('skill lint catches made-up tools by how they are used, not by a list of verbs', () => {
+  const errors = (body: string) =>
+    lintSkill(`---\nname: x\ndescription: A skill for billing customers in ledgerly end to end.\n---\n${body}`, conn.surface)
+      .issues.filter((i) => i.severity === 'error')
+      .map((i) => /`([^`]+)`/.exec(i.message)![1])
+  // Neither starts with a known verb; both are used as tools. `mark_read` slipped past the old rule.
+  assert.deepEqual(errors('Call `list_unread`, then mark it with `mark_read`.'), ['list_unread', 'mark_read'])
+  assert.deepEqual(errors('Look it up with `lookup_ledger()`.'), ['lookup_ledger'])
+  // Not tools: a parameter the server has, ids, and a value the skill documents for a thin server.
+  assert.deepEqual(errors('Pass `customer_id` (like `cus_123` or `inv_9001`), on plan `plan_growth_m`.'), [])
+  // Something the server itself names isn't made up, however it's used.
+  assert.deepEqual(errors('Then use `customer_id`.'), [])
+})
+
 test('journey assertions', () => {
   const j: Journey = { slug: 'x', name: 'x', prompts: [], skills: [], createdAt: '', assertions: { expectTools: ['a'], forbidTools: ['b'], maxTurns: 2, maxTokens: 100 } }
   const base = { modelCalls: 2, toolCalls: 1, toolErrors: 0, inputTokens: 80, outputTokens: 10, cacheReadTokens: 0, totalTokens: 90, upfrontTokens: 50, latencyMs: 1, stopReason: 'end_turn', flags: {}, toolsUsed: ['a'], finalText: '' }

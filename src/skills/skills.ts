@@ -119,6 +119,9 @@ export function lintSkill(content: string, surface: Introspection | undefined, o
 
   const tools = (surface?.tools ?? []).filter((t) => !overrides[t.name]?.hidden).map((t) => t.name)
   const toolSet = new Set(tools)
+  // Everything the server itself names (params, enum values, words in descriptions): a skill
+  // mentioning one of these is talking about the server, not inventing a tool.
+  const vocabulary = new Set(JSON.stringify((surface?.tools ?? []).map((t) => [t.inputSchema, t.description, t.outputSchema])).match(/[a-z][a-z0-9]*(?:_[a-z0-9]+)+/g) ?? [])
   const referenced = new Map<string, number>()
   const unknown: { name: string; line: number }[] = []
   const lines = content.split('\n')
@@ -126,13 +129,22 @@ export function lintSkill(content: string, surface: Introspection | undefined, o
     // Backticked identifiers and bare snake_case words that look like tool names.
     const candidates = new Set<string>()
     for (const m of text.matchAll(/`([a-zA-Z][\w.-]{2,63})(?:\(\))?`/g)) candidates.add(m[1]!)
+    // Backticked and used the way a tool is: "call `x`", "mark it with `x`", "`x()`".
+    const used = new Set([...text.matchAll(/(?:\b(?:call|calls|calling|use|uses|using|run|invoke|with|via|then)\s+(?:the\s+)?`([a-z][\w]{2,63})`|`([a-z][\w]{2,63})\(\)`)/gi)].map((m) => (m[1] ?? m[2])!))
     for (const m of text.matchAll(/\b([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\b/g)) candidates.add(m[1]!)
     // Called a tool outright ("the `find` tool"), so a one-word name counts too.
     const named = new Set([...text.matchAll(/`([a-zA-Z][\w.-]{1,63})`\s+tools?\b/g)].map((m) => m[1]!))
     for (const c of named) candidates.add(c)
     for (const c of candidates) {
       if (toolSet.has(c)) referenced.set(c, (referenced.get(c) ?? 0) + 1)
-      else if (named.has(c) || (/_/.test(c) && /^(get|list|create|update|delete|find|search|send|cancel|add|remove|set|fetch|run|preview|email|refund|void|archive|query)[_a-z]/.test(c))) unknown.push({ name: c, line: i + 1 })
+      else if (
+        named.has(c) ||
+        // Used like a tool, shaped like a tool name, no digits (ids like `inv_9001`), and not something the server names.
+        (used.has(c) && /^[a-z][a-z]*(?:_[a-z]+)+$/.test(c) && !vocabulary.has(c)) ||
+        // Bare words in prose: only when they read as an action, since prose names fields too.
+        (/_/.test(c) && /^(get|list|create|update|delete|find|search|send|cancel|add|remove|set|fetch|run|preview|email|refund|void|archive|query)[_a-z]/.test(c))
+      )
+        unknown.push({ name: c, line: i + 1 })
     }
   })
   if (surface) {
