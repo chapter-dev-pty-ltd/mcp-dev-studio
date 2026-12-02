@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useApp } from '../lib/state'
 import { api, fmt, stream, type Journey, type JourneyResult, type LiveRun, type RunEvent, type SkillWithLint, type TrialResult } from '../lib/api'
-import { Button, Code, Modal, Spinner, cx, inputCls } from '../components/ui'
+import { Button, Code, CopyIcon, GitHubIcon, Modal, Spinner, cx, inputCls } from '../components/ui'
 import { AgentTurn, groupEvents } from './Trace'
 import { History } from './History'
 
@@ -95,6 +95,7 @@ export function Tests() {
   ].filter((g) => g.tests.length || !g.skill)
   // Uses the server saved in .mcp-dev-studio/server.json.
   const cmd = state?.connection.demo ? 'npx @chapterdev/mcp-dev-studio eval --demo' : 'npx @chapterdev/mcp-dev-studio eval'
+  const failing = tests.filter((t) => t.last && !t.last.draft && !t.last.pass)
 
   return (
     <div className="h-full overflow-auto">
@@ -113,6 +114,7 @@ export function Tests() {
                 }}
               />
             )}
+            {failing.length > 0 && <AgentPrompt prompt={agentPrompt(failing, tests.length, server, state?.project ?? '', cmd)} />}
             <Button variant="ghost" onClick={() => setEditing(blank(state?.settings.trials ?? 3))}>New test</Button>
             <Button variant="primary" onClick={() => void runAll()} disabled={!tests.length || running.length > 0}>
               {running.length ? <Spinner /> : null} Run all
@@ -337,6 +339,56 @@ export function Editor({ test, tools, skills, server, onSave, onDelete, onClose 
   )
 }
 
+/**
+ * What to paste into the coding agent in this project when tests fail. It names what
+ * failed and points at the CLI for the rest, so the agent reads the current results
+ * itself (for free, with --last) rather than a copy of this page.
+ */
+export function agentPrompt(failing: Test[], total: number, server: string, project: string, cmd: string) {
+  const line = (t: Test) => {
+    const trials = t.last?.trials ?? []
+    const passed = trials.filter((r) => r.pass).length
+    const counts = new Map<string, number>()
+    for (const r of trials) for (const c of r.checks.filter((c) => !c.pass)) counts.set(`${c.name}: ${c.detail}`, (counts.get(`${c.name}: ${c.detail}`) ?? 0) + 1)
+    const top = t.last?.error ?? [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
+    return `- ${t.name} (passed ${passed}/${trials.length})${top ? `: ${top.length > 160 ? `${top.slice(0, 159)}…` : top}` : ''}`
+  }
+  return [
+    `${failing.length} of ${total} MCP Dev Studio tests for the ${server} MCP server are failing${project ? `, in ${project}` : ''}:`,
+    '',
+    ...failing.map(line),
+    '',
+    'See what the agent did in each failing run (no agents run, nothing spent):',
+    `  ${cmd} --last --failed --json`,
+    "Each failing test lists the checks that failed, the agent's calls with their results, what it said, and its transcript.",
+    '',
+    'Fix what those runs point to: a tool description, a skill, or what the server returns or does. If a test expects the wrong thing, tell me rather than bending the server to fit it.',
+    '',
+    'Then rerun just those tests:',
+    `  ${cmd} --failed --json`,
+    '',
+    'Tell me what you changed and how the pass rates moved.',
+  ].join('\n')
+}
+
+/** Copies the fix prompt in one click: the toast says where it goes. */
+function AgentPrompt({ prompt }: { prompt: string }) {
+  const { toast } = useApp()
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(prompt)
+      toast('Fix prompt copied. Paste it into Claude Code or Codex in this project.')
+    } catch {
+      toast("Couldn't reach the clipboard", 'bad')
+    }
+  }
+  return (
+    <Button variant="ghost" icon={<CopyIcon />} onClick={() => void copy()} title="Copy a prompt that asks your coding agent to fix the failing tests">
+      Fix prompt
+    </Button>
+  )
+}
+
 /** A run started outside the UI (Claude in a terminal, or CI), followed live from .mcp-dev-studio/live/. */
 function OutsideRun({ run }: { run: LiveRun }) {
   const done = run.tests.reduce((a, t) => a + t.trials.length, 0)
@@ -414,14 +466,14 @@ function Share({ shared, count, onChange }: { shared: boolean; count: number; on
       {shared ? (
         <button onClick={() => (load(), setOpen(true))} className="flex items-center gap-2 rounded-md px-3 text-sm text-muted hover:bg-hover hover:text-fg">
           <span className={cx('size-2 rounded-full', info?.uncommitted ? 'bg-warn' : 'bg-good')} />
-          {info?.uncommitted ? 'Shared, not committed' : 'Shared in repo'}
+          {info?.uncommitted ? 'Tracked, not committed' : 'Tracked in repo'}
         </button>
       ) : (
-        <Button variant="ghost" onClick={() => (load(), setOpen(true))}>
-          Share with team…
+        <Button variant="ghost" icon={<GitHubIcon />} onClick={() => (load(), setOpen(true))}>
+          Track
         </Button>
       )}
-      <Modal open={open} onClose={close} title={shared ? 'Tests are shared in this repo' : 'Share tests with your team'} width="max-w-xl">
+      <Modal open={open} onClose={close} title={shared ? 'Tests are tracked in this repo' : 'Track tests in this repo'} width="max-w-xl">
         <div className="space-y-4 p-5 text-sm">
           {!shared ? (
             <>

@@ -9,10 +9,11 @@
 import type { McpConnection } from '../mcp/connection.js'
 import type { Store } from '../store.js'
 import type { SkillStore } from '../skills/skills.js'
-import { runJourney, type Journey } from './journeys.js'
+import { runJourney, type Journey, type JourneyResult } from './journeys.js'
 import { detectHosts } from '../hosts/index.js'
 import { attemptResult, changesBetween, movement, runDigest, snapshotOf, type Attempt } from './attempts.js'
 import type { HostId, LiveRun } from '../types.js'
+import type { RunEvent } from '../agent/runner.js'
 
 const tty = process.stdout.isTTY && !process.env.NO_COLOR
 const c = (code: number) => (s: string) => (tty ? `\x1b[${code}m${s}\x1b[0m` : s)
@@ -95,6 +96,54 @@ export async function runEvalCli(opts: EvalOptions) {
   }
   if (opts.json) console.log(JSON.stringify(out.length === 1 ? out[0] : out, null, 2))
   return failedAny ? 1 : 0
+}
+
+/**
+ * Every test's last result, read from disk: no agents run, nothing spent. The same
+ * shape `eval --json` prints per test, so an agent handed failing tests can see why
+ * before deciding what to change, and only pay for the rerun.
+ */
+export function lastResults(store: Store, opts: { filter?: string; failed?: boolean } = {}) {
+  const all = store.journeys<Journey>()
+  const journeys = opts.filter ? all.filter((j) => j.slug.includes(opts.filter!) || j.name.toLowerCase().includes(opts.filter!.toLowerCase())) : all
+  const tests = journeys.map((j) => {
+    const last = store.lastJourneyResult<JourneyResult & { at?: string }>(j.slug)
+    if (!last) return { slug: j.slug, name: j.name, notRun: true as const }
+    const r = attemptResult(last)
+    // The saved result drops events to stay small; each run's transcript still has them.
+    const failedRuns = last.trials
+      .filter((t) => !t.pass)
+      .slice(0, 2)
+      .map((t) => ({ transcript: `${store.root}/runs/${t.runId}.json`, ...runDigest({ ...t, events: store.run<{ events?: RunEvent[] }>(t.runId)?.events }) }))
+    return { slug: r.slug, name: r.name, at: last.at, pass: r.pass, rates: r.rates, failures: r.failures, ...(r.error ? { error: r.error } : {}), ...(failedRuns.length ? { failedRuns } : {}), transcripts: r.runIds.map((id) => `${store.root}/runs/${id}.json`) }
+  })
+  return opts.failed ? tests.filter((t) => !('notRun' in t) && !t.pass) : tests
+}
+
+/** `eval --last`: print what lastResults found. Exits 1 when a test is failing, 2 when there are no tests. */
+export function lastResultsCli(store: Store, opts: { filter?: string; failed?: boolean; json?: boolean }) {
+  const all = store.journeys<Journey>()
+  const tests = lastResults(store, opts)
+  const failing = lastResults(store, { filter: opts.filter, failed: true }).length
+  if (opts.json) console.log(JSON.stringify({ last: true, note: 'Last saved results; no agents were run.', tests }, null, 2))
+  else if (!all.length) console.error(`No tests in ${store.root}/journeys.`)
+  else if (!tests.length) console.log(opts.failed ? 'Nothing is failing in the last results.' : `No tests match "${opts.filter}".`)
+  else {
+    console.log(`\n${bold('mcp-dev-studio eval --last')}  ${dim('last saved results · no agents run')}\n`)
+    for (const t of tests) {
+      if ('notRun' in t) {
+        console.log(`  ${dim('—   ')}  ${t.name}  ${dim('not run yet')}`)
+        continue
+      }
+      const top = t.failures[0]
+      console.log(`  ${t.pass ? green('PASS') : red('FAIL')}  ${t.name}  ${rate(t.rates.passed, t.rates.total)}${t.at ? dim(`  ${t.at.slice(0, 16).replace('T', ' ')}`) : ''}`)
+      if (t.error) console.log(`        ${red(t.error)}`)
+      else if (top) console.log(`        ${yellow(truncate(`${top.check}: ${top.detail}`, 160))}`)
+      for (const f of t.failedRuns?.slice(0, 1) ?? []) console.log(`        ${dim(f.transcript)}`)
+    }
+    console.log('')
+  }
+  return all.length ? (failing ? 1 : 0) : 2
 }
 
 async function runOne(opts: EvalOptions, host: { id: HostId; label: string }, journeys: Journey[], previous: Attempt | undefined) {

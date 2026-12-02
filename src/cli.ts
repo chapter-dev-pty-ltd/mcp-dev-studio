@@ -20,7 +20,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { splitCommand } from './mcp/connection.js'
 import { createApp } from './server/app.js'
 import { listenFrom } from './server/listen.js'
-import { runEvalCli } from './eval/cli.js'
+import { lastResultsCli, runEvalCli } from './eval/cli.js'
 import { checkReport, printCheck } from './eval/check.js'
 import type { Journey } from './eval/journeys.js'
 import { fileSink, httpSink, recordingPipe } from './analytics/recorder.js'
@@ -63,6 +63,7 @@ Options
   --trials <n>          (eval) runs per test (default from settings, 3)
   --host <ids>          (eval) claude-code, codex or api; comma-separate to run each (default from settings)
   --failed              (eval) only the tests that failed in the last attempt
+  --last                (eval) the last results, read from disk: no agents run, nothing spent
   --note <text>         (eval) say what this attempt changed; shown in the studio's history
 
 Keys: ANTHROPIC_API_KEY / OPENAI_API_KEY, or Settings in the UI.`
@@ -96,6 +97,7 @@ async function main() {
       host: { type: 'string' },
       note: { type: 'string' },
       failed: { type: 'boolean' },
+      last: { type: 'boolean' },
       print: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
       version: { type: 'boolean', short: 'v' },
@@ -226,6 +228,13 @@ async function main() {
     process.on('SIGTERM', quit)
     process.stderr.write(`[mcp-dev-studio proxy] recording to ${values.ingest ?? join(storeRoot, 'traffic')}\n`)
     return
+  }
+
+  // Reading the last results needs no server and no agent.
+  if (command === 'eval' && values.last) {
+    const code = lastResultsCli(ws.store, { filter: values.journey, failed: values.failed, json: values.json })
+    await ws.close()
+    process.exit(code)
   }
 
   if (command === 'eval' || command === 'check') {
