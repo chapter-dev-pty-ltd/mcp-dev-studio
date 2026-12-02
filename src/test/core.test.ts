@@ -21,6 +21,7 @@ import { listenFrom } from '../server/listen.js'
 import { loopSkill, outdatedSkills } from '../agent/loop-skill.js'
 import { checkReport } from '../eval/check.js'
 import { runDigest } from '../eval/attempts.js'
+import { lastResults } from '../eval/cli.js'
 import express from 'express'
 
 const demo = join(dirname(fileURLToPath(import.meta.url)), '..', 'demo', 'stdio.js')
@@ -501,4 +502,33 @@ test('loop skill uses the agent it runs in, not a which-agent question', () => {
   const text = loopSkill({ store: 's', skills: 'skills', tests: 't', server: 'todos' })
   assert.ok(text.includes("the agent you're running in"), 'defaults to the current agent')
   assert.ok(!text.includes('otherwise both'), 'no both-agents default')
+})
+
+test('lastResults reads why tests failed from disk, without running anything', () => {
+  const store = new Store(mkdtempSync(join(tmpdir(), 'studio-last-')))
+  const journey = (slug: string): Journey => ({ slug, name: slug, prompts: ['hi'], skills: ['*'], assertions: {}, createdAt: '' })
+  for (const slug of ['passes', 'fails', 'never-run']) store.saveJourney(slug, journey(slug))
+  const trial = (pass: boolean, runId: string) => ({ index: 0, pass, runId, durationMs: 1, summary: {} as never, checks: [{ name: 'judge', pass, detail: pass ? 'ok' : 'gave the set link, not the video' }] })
+  const result = (slug: string, trials: ReturnType<typeof trial>[]) => ({ slug, name: slug, host: 'claude-code', pass: trials.every((t) => t.pass), rates: { total: trials.length, usedServer: trials.length, passed: trials.filter((t) => t.pass).length }, trials, summary: {}, costUsd: 0, checks: [], durationMs: 1, at: '2026-12-02T00:00:00Z' })
+  store.saveJourneyResult('passes', result('passes', [trial(true, 'r1')]))
+  store.saveJourneyResult('fails', result('fails', [trial(true, 'r2'), trial(false, 'r3')]))
+  // The saved result has no events; the transcript does, and the digest is built from it.
+  store.saveRun('r3', { events: [
+    { type: 'tool_start', step: 1, callId: 'c1', name: 'get_demo', args: { id: 'set-1' }, kind: 'server' },
+    { type: 'tool_end', step: 1, callId: 'c1', name: 'get_demo', durationMs: 1, isError: true, text: 'No demo set-1 here.', resultTokens: 5, flags: [], kind: 'server' },
+  ] })
+
+  const all = lastResults(store)
+  assert.deepEqual(all.map((t) => t.slug).sort(), ['fails', 'never-run', 'passes'])
+  assert.ok(all.some((t) => 'notRun' in t && t.slug === 'never-run'))
+
+  const failing = lastResults(store, { failed: true })
+  assert.equal(failing.length, 1)
+  const t = failing[0]!
+  assert.ok(!('notRun' in t))
+  assert.equal(t.rates.passed, 1)
+  assert.equal(t.failures[0]!.detail, 'gave the set link, not the video')
+  assert.equal(t.failedRuns!.length, 1)
+  assert.match(t.failedRuns![0]!.calls[0]!, /get_demo .*ERROR No demo set-1 here/)
+  assert.ok(t.failedRuns![0]!.transcript.endsWith('runs/r3.json'))
 })

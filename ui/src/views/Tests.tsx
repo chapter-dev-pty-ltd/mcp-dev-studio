@@ -95,6 +95,7 @@ export function Tests() {
   ].filter((g) => g.tests.length || !g.skill)
   // Uses the server saved in .mcp-dev-studio/server.json.
   const cmd = state?.connection.demo ? 'npx @chapterdev/mcp-dev-studio eval --demo' : 'npx @chapterdev/mcp-dev-studio eval'
+  const failing = tests.filter((t) => t.last && !t.last.draft && !t.last.pass)
 
   return (
     <div className="h-full overflow-auto">
@@ -113,6 +114,7 @@ export function Tests() {
                 }}
               />
             )}
+            {failing.length > 0 && <AgentPrompt prompt={agentPrompt(failing, tests.length, server, state?.project ?? '', cmd)} />}
             <Button variant="ghost" onClick={() => setEditing(blank(state?.settings.trials ?? 3))}>New test</Button>
             <Button variant="primary" onClick={() => void runAll()} disabled={!tests.length || running.length > 0}>
               {running.length ? <Spinner /> : null} Run all
@@ -333,6 +335,73 @@ export function Editor({ test, tools, skills, server, onSave, onDelete, onClose 
           <Button variant="primary" onClick={() => onSave(j)}>Save test</Button>
         </div>
       </aside>
+    </>
+  )
+}
+
+/**
+ * What to paste into the coding agent in this project when tests fail. It names what
+ * failed and points at the CLI for the rest, so the agent reads the current results
+ * itself (for free, with --last) rather than a copy of this page.
+ */
+export function agentPrompt(failing: Test[], total: number, server: string, project: string, cmd: string) {
+  const line = (t: Test) => {
+    const trials = t.last?.trials ?? []
+    const passed = trials.filter((r) => r.pass).length
+    const counts = new Map<string, number>()
+    for (const r of trials) for (const c of r.checks.filter((c) => !c.pass)) counts.set(`${c.name}: ${c.detail}`, (counts.get(`${c.name}: ${c.detail}`) ?? 0) + 1)
+    const top = t.last?.error ?? [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
+    return `- ${t.name} (passed ${passed}/${trials.length})${top ? `: ${top.length > 160 ? `${top.slice(0, 159)}…` : top}` : ''}`
+  }
+  return [
+    `${failing.length} of ${total} MCP Dev Studio tests for the ${server} MCP server are failing${project ? `, in ${project}` : ''}:`,
+    '',
+    ...failing.map(line),
+    '',
+    'See what the agent did in each failing run (no agents run, nothing spent):',
+    `  ${cmd} --last --failed --json`,
+    "Each failing test lists the checks that failed, the agent's calls with their results, what it said, and its transcript.",
+    '',
+    'Fix what those runs point to: a tool description, a skill, or what the server returns or does. If a test expects the wrong thing, tell me rather than bending the server to fit it.',
+    '',
+    'Then rerun just those tests:',
+    `  ${cmd} --failed --json`,
+    '',
+    'Tell me what you changed and how the pass rates moved.',
+  ].join('\n')
+}
+
+function AgentPrompt({ prompt }: { prompt: string }) {
+  const { toast } = useApp()
+  const [open, setOpen] = useState(false)
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(prompt)
+      toast('Copied. Paste it into Claude Code or Codex in this project.')
+      setOpen(false)
+    } catch {
+      toast("Couldn't copy: select the text and copy it yourself", 'bad')
+    }
+  }
+  return (
+    <>
+      <Button variant="ghost" onClick={() => setOpen(true)}>
+        Prompt for your agent
+      </Button>
+      <Modal open={open} onClose={() => setOpen(false)} title="Ask your coding agent to fix these" width="max-w-2xl">
+        <div className="space-y-4 p-5 text-sm">
+          <p className="text-muted">Paste this into Claude Code or Codex in this project. It reads the results with the studio’s CLI, then reruns only what failed.</p>
+          <Code className="max-h-96 select-all">{prompt}</Code>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setOpen(false)}>
+              Close
+            </Button>
+            <Button variant="primary" onClick={() => void copy()}>
+              Copy prompt
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </>
   )
 }
