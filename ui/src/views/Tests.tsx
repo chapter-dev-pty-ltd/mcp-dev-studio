@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useApp } from '../lib/state'
 import { api, fmt, stream, type Journey, type JourneyResult, type LiveRun, type RunEvent, type SkillWithLint, type TrialResult } from '../lib/api'
-import { Button, Code, Modal, Spinner, cx, inputCls } from '../components/ui'
+import { Button, Code, CopyIcon, Modal, ShareIcon, Spinner, cx, inputCls } from '../components/ui'
 import { AgentTurn, groupEvents } from './Trace'
 import { History } from './History'
 
@@ -371,38 +371,21 @@ export function agentPrompt(failing: Test[], total: number, server: string, proj
   ].join('\n')
 }
 
+/** Copies the fix prompt in one click: the toast says where it goes. */
 function AgentPrompt({ prompt }: { prompt: string }) {
   const { toast } = useApp()
-  const [open, setOpen] = useState(false)
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(prompt)
-      toast('Copied. Paste it into Claude Code or Codex in this project.')
-      setOpen(false)
+      toast('Fix prompt copied. Paste it into Claude Code or Codex in this project.')
     } catch {
-      toast("Couldn't copy: select the text and copy it yourself", 'bad')
+      toast("Couldn't reach the clipboard", 'bad')
     }
   }
   return (
-    <>
-      <Button variant="ghost" onClick={() => setOpen(true)}>
-        Prompt for your agent
-      </Button>
-      <Modal open={open} onClose={() => setOpen(false)} title="Ask your coding agent to fix these" width="max-w-2xl">
-        <div className="space-y-4 p-5 text-sm">
-          <p className="text-muted">Paste this into Claude Code or Codex in this project. It reads the results with the studio’s CLI, then reruns only what failed.</p>
-          <Code className="max-h-96 select-all">{prompt}</Code>
-          <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={() => setOpen(false)}>
-              Close
-            </Button>
-            <Button variant="primary" onClick={() => void copy()}>
-              Copy prompt
-            </Button>
-          </div>
-        </div>
-      </Modal>
-    </>
+    <Button variant="ghost" icon={<CopyIcon />} onClick={() => void copy()} title="Copy a prompt that asks your coding agent to fix the failing tests">
+      Fix prompt
+    </Button>
   )
 }
 
@@ -486,8 +469,8 @@ function Share({ shared, count, onChange }: { shared: boolean; count: number; on
           {info?.uncommitted ? 'Shared, not committed' : 'Shared in repo'}
         </button>
       ) : (
-        <Button variant="ghost" onClick={() => (load(), setOpen(true))}>
-          Share with team…
+        <Button variant="ghost" icon={<ShareIcon />} onClick={() => (load(), setOpen(true))}>
+          Share
         </Button>
       )}
       <Modal open={open} onClose={close} title={shared ? 'Tests are shared in this repo' : 'Share tests with your team'} width="max-w-xl">

@@ -39,7 +39,7 @@ All commands are \`npx @chapterdev/mcp-dev-studio <command>\`:
   - \`--trials <n>\`: runs per test (default 3).
   - \`--note "<what changed>"\`: labels the attempt in the studio's history.
   - In the JSON, failing tests have \`failures\` and \`failedRuns\` (each failed run's tool calls with arguments and results, and what the agent said). \`transcripts\` has the full runs, and \`sinceLastAttempt\` says what was fixed or broke.
-- \`eval --last --json\`: the last results, read from disk: no agents run, no cost. Each test in the same shape as \`eval --json\`, with \`--failed\` for only what's failing. Handy when someone hands you failing tests (the studio's "Prompt for your agent" does): you see why before deciding what to change.
+- \`eval --last --json\`: the last results, read from disk: no agents run, no cost. Each test in the same shape as \`eval --json\`, with \`--failed\` for only what's failing. Handy when someone hands you failing tests (the studio's "Fix prompt" button does): you see why before deciding what to change.
 - Change what agents see, or what the server does:
   - A skill's \`description\` (frontmatter) is what agents choose it by, and its body is what they follow. Skills are in \`${p.skills}/\`.
   - A tool's description can change in the server's source (the studio restarts it on file changes), or in \`${p.store}/overrides.json\` (\`{ "tool_name": { "description": "..." } }\`), which only affects tests.

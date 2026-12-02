@@ -54,7 +54,7 @@ the studio follows along live.
 
 ![Tests mid-run, started from the terminal: four tests pass, and "Cancel Ada's subscription" fails because the server has no way to cancel](docs/tests.png)
 
-When tests fail, **Prompt for your agent** gives you a prompt to paste into Claude Code or Codex.
+When tests fail, **Fix prompt** copies a prompt to paste into Claude Code or Codex.
 It names what failed. The agent reads why with `eval --last --failed --json` (no agents run,
 nothing spent), makes its fix, then reruns only those tests.
 

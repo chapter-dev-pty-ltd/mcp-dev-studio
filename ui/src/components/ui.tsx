@@ -180,3 +180,17 @@ export function SeverityIcon({ s }: { s: 'error' | 'warn' | 'info' | 'high' | 'm
     </svg>
   )
 }
+
+const stroke = { viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, className: 'size-3.5 shrink-0' }
+export const CopyIcon = () => (
+  <svg {...stroke}>
+    <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+    <path d="M10.5 5.5V3.5A1 1 0 0 0 9.5 2.5H3.5a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2" />
+  </svg>
+)
+export const ShareIcon = () => (
+  <svg {...stroke}>
+    <path d="M8 10V2.5M5 5.5l3-3 3 3" />
+    <path d="M3.5 8.5v4a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1v-4" />
+  </svg>
+)
