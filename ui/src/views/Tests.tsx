@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useApp } from '../lib/state'
 import { api, fmt, stream, type Journey, type JourneyResult, type LiveRun, type RunEvent, type SkillWithLint, type TrialResult } from '../lib/api'
-import { Button, Code, CopyIcon, Modal, ShareIcon, Spinner, cx, inputCls } from '../components/ui'
+import { Button, Code, CopyIcon, GitHubIcon, Modal, Spinner, cx, inputCls } from '../components/ui'
 import { AgentTurn, groupEvents } from './Trace'
 import { History } from './History'
 
@@ -466,14 +466,14 @@ function Share({ shared, count, onChange }: { shared: boolean; count: number; on
       {shared ? (
         <button onClick={() => (load(), setOpen(true))} className="flex items-center gap-2 rounded-md px-3 text-sm text-muted hover:bg-hover hover:text-fg">
           <span className={cx('size-2 rounded-full', info?.uncommitted ? 'bg-warn' : 'bg-good')} />
-          {info?.uncommitted ? 'Shared, not committed' : 'Shared in repo'}
+          {info?.uncommitted ? 'Tracked, not committed' : 'Tracked in repo'}
         </button>
       ) : (
-        <Button variant="ghost" icon={<ShareIcon />} onClick={() => (load(), setOpen(true))}>
-          Share
+        <Button variant="ghost" icon={<GitHubIcon />} onClick={() => (load(), setOpen(true))}>
+          Track
         </Button>
       )}
-      <Modal open={open} onClose={close} title={shared ? 'Tests are shared in this repo' : 'Share tests with your team'} width="max-w-xl">
+      <Modal open={open} onClose={close} title={shared ? 'Tests are tracked in this repo' : 'Track tests in this repo'} width="max-w-xl">
         <div className="space-y-4 p-5 text-sm">
           {!shared ? (
             <>
